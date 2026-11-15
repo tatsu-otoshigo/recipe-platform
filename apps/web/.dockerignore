@@ -1,0 +1,23 @@
+# Dockerfile内のnpm ciで再生成するため
+node_modules
+
+# Next.jsのビルド成果物（dockerfile内でnpm run buildで再生性するため）
+.next
+out
+
+# Gitの履歴はアプリ実行に不要
+.git
+
+# 機密情報の混入を防ぐ
+.env
+.env.*
+
+# 実行ログはイメージに不要
+*.log
+
+# テスト結果は実行環境に不要
+coverage
+
+# OS・エディタ
+.DS_Store
+.vscode

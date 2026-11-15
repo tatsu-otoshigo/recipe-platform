@@ -14,3 +14,33 @@ Google Cloud上で動作するレシピ管理・献立提案Webアプリ。
 - Kubernetes（GKE / kubeadm）
 - Terraform / Ansible
 - GitHub Actions
+
+
+## ディレクトリ構成
+recipe-platform/
+├── apps/
+│   └── web/         # Next.jsアプリ
+├── docs/            # 設計書・ADR
+├── AGENTS.md        # Codex向け開発ルール
+└── README.md
+
+
+## ローカル開発環境
+cd apps/web
+npm ci
+npm run dev
+
+ブラウザからアクセス：
+http://localhost:3000
+
+
+## Dockerによるビルド、コンテナ起動
+
+```bash
+#ビルド
+docker build -t recipe-web:latest ./apps/web
+
+docker run -rm -o 3000:30000 recipe-web:latest
+
+http;//localhost:3000
+```
