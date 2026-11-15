@@ -1,0 +1,109 @@
+# ==================================================
+# Environment variables / Credentials
+# ==================================================
+.env
+.env.*
+!.env.example
+
+# Local credentials
+credentials.json
+credentials.local.json
+service-account*.json
+
+# Private keys / Certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ==================================================
+# Node.js / Next.js
+# ==================================================
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# ==================================================
+# Terraform
+# ==================================================
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+
+!*.tfvars.example
+!.terraform.lock.hcl
+
+# ==================================================
+# Kubernetes
+# ==================================================
+
+# Secret manifests containing actual credentials
+*.secret.yaml
+*.secret.yml
+
+# Local Kubernetes configuration
+kubeconfig
+kubeconfig.*
+.kube/
+
+# Helm local secret values
+values.secret.yaml
+values.secret.yml
+
+# ==================================================
+# Ansible
+# ==================================================
+
+# Vault passwords
+.vault_pass
+.vault_password
+vault-password.txt
+
+# Retry files
+*.retry
+
+# ==================================================
+# PostgreSQL / Database
+# ==================================================
+
+# Database backups / dumps
+*.sql.gz
+*.sql.zst
+*.dump
+*.backup
+*.pgdump
+
+# Local database data
+pgdata/
+postgres-data/
+
+# PostgreSQL password files
+.pgpass
+.pg_service.conf
+
+# ==================================================
+# Logs / Temporary files
+# ==================================================
+*.log
+logs/
+tmp/
+temp/
+.cache/
+
+# ==================================================
+# OS / Editor
+# ==================================================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
