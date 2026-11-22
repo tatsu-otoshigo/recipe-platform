@@ -38,15 +38,19 @@ http://localhost:3000
 
 ```bash
 #ビルド
-docker build -t recipe-web:latest ./apps/web
+docker build -t recipe-web:v1.2.0 ./apps/web
 
 # 一時的な確認用途でコンテナ起動（イメージから新しくコンテナを作り直す）
 docker run --rm -p 3000:3000 recipe-web:latest
 
+# アクセス
+curl http://localhost:3000
 ```
 
 # コンテナ停止
-Ctrl + C
+```bash
+docker stop {コンテナ ID}
 
-# アクセス
-http://localhost:3000
+# 停止確認
+docker ps
+```
