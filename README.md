@@ -40,7 +40,13 @@ http://localhost:3000
 #ビルド
 docker build -t recipe-web:latest ./apps/web
 
-docker run -rm -o 3000:30000 recipe-web:latest
+# 一時的な確認用途でコンテナ起動（イメージから新しくコンテナを作り直す）
+docker run --rm -p 3000:3000 recipe-web:latest
 
-http;//localhost:3000
 ```
+
+# コンテナ停止
+Ctrl + C
+
+# アクセス
+http://localhost:3000
