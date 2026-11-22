@@ -41,7 +41,7 @@ http://localhost:3000
 docker build -t recipe-web:v1.2.0 ./apps/web
 
 # 一時的な確認用途でコンテナ起動（イメージから新しくコンテナを作り直す）
-docker run --rm -p 3000:3000 recipe-web:latest
+docker run --rm -p 3000:3000 recipe-web:v1.2.0
 
 # アクセス
 curl http://localhost:3000
