@@ -2,6 +2,13 @@
 
 更新日：2026-11-15
 
+## 作業再開
+
+- 作業場所は `~/projects/recipe-platform`。Webアプリは `apps/web/`。
+- 現在地は Docker化。作業ブランチ `feature/dockerize-web` に Dockerfile とビルド対象の除外設定をコミット済み。
+- 次にやることは、レビュー済みの `README.md` の Docker 手順をコミットし、T-013 の完了条件を確認すること。
+- その後は、ローカル Docker でビルド・起動を確認する（T-015）。CI 設定（T-014）や残タスクの最新状況は [WBS](https://docs.google.com/spreadsheets/d/1kV2muDEzD8aQBC8XFpUk5PAskgaYr4bqnVAvRnkglN8/edit) を参照。
+
 ## 1. 現在のフェーズ
 
 要件定義・基本設計の詳細化と開発環境整備を進めている段階。T-012のNext.js / TypeScript最小アプリ作成を完了した。
@@ -42,7 +49,7 @@ GitHubリポジトリ `tatsu-otoshigo/recipe-platform` を作成し、初回push
 
 ## 3. 次に実施すること
 
-1. T-013：Dockerfileを作成し、既存の `.gitignore` とREADMEをコンテナ利用に合わせて確認・更新する。
+1. T-013：レビュー済みのREADMEのコンテナ利用手順をコミットし、Dockerfileと除外設定の用途を説明できることを確認する。
 2. T-015：ローカルDockerでビルド・起動を検証する（T-014のCI設定は別途実施）。
 3. WBSに従い、未決定のDB・API・受け入れ基準などを具体化する。
 

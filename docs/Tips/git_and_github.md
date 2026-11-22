@@ -57,9 +57,101 @@ git fetch origin
 
 # 取得済みの origin/main を、現在のブランチに fast-forward で取り込む
 git merge --ff-only origin/main
+
+# 作業ツリー（今編集しているファイル） ⇄ ステージングエリア（git add 済みの状態）
+git diff 
+
+# 比較対象: ステージングエリア ⇄ 直前の最新コミット（HEAD）
+git diff --cached
+
+# どのファイルが、どれくらい変更されたか（変更の統計・サマリー）」をひと目で把握する
+git diff --stat
+
+
+# 除外設定が聞いているか確認する
+git check-ignore -v apps/web/.next/
+
+# ブランチ削除
+git branch -d feature/xxxx
+ 
+
+
 ```
 
 - `git fetch` は取得のみで、作業ブランチは変更しない。
 - `--ff-only` は、fast-forward できる場合だけ取り込む。
   - マージコミットを作らず、ブランチの指す位置を先に進める。
   - 履歴が分岐していて fast-forward できない場合は、取り込まずにエラーで止まる。意図しないマージを防げる。
+
+
+## Codex
+まっｔ
+状況確認
+/status 
+
+codexを終了する操作で、会話（セッション）は継続。
+/quit
+
+要点を引き継いで使用済みコンテキスト量を圧縮
+/compact
+
+
+新しい会話に切り替える
+/new
+
+権限を切り替える
+/permissions
+
+/streamline 
+codexの表示設定を変える
+
+
+## tyoescript
+```bash
+# 最新版の create-next-app という生成ツールを、必要ならダウンロードして実行し、apps/web にアプリを作る
+npx create-next-app@latest apps/web \
+  --typescript \
+  --eslint \
+  --app \
+  --src-dir \
+  --no-tailwind \
+  --use-npm \
+  --import-alias "@/*" \
+  --disable-git
+
+# コード上の問題を検査する
+npm run lin
+
+#本番用の成果物を作成し、型の問題やビルドがないかチェックする
+npm run build
+```
+
+apps/web/
+├── src/app/
+│   ├── page.tsx         # トップページの表示内容
+│   ├── layout.tsx       # 全ページ共通の外枠
+│   ├── globals.css      # アプリ全体のCSS
+│   ├── page.module.css  # トップページ用のCSS
+│   └── favicon.ico      # ブラウザのタブのアイコン
+├── public/              # URLから参照できる画像など
+├── package.json         # 依存パッケージ・実行コマンド
+├── package-lock.json    # 依存パッケージのバージョン記録
+├── tsconfig.json        # TypeScriptの設定
+├── eslint.config.mjs    # コード検査の設定
+├── next.config.ts       # Next.jsの設定
+
+
+
+## Linux系
+```bash
+
+# nextのプロセスを確認する
+pgrep -af next
+
+# 特定のプロセスの挙動を確認する
+top -d 1 -p 121519,121531
+
+
+
+```
+
