@@ -45,36 +45,132 @@ git remote add origin https://github.com/OWNER/recipe-platform.git
 ### コミット履歴の確認
 
 ```bash
+# コミットの履歴（今のブランチの親をたどったもの）
+git log --oneline -3
+
 # ブランチの分岐と統合をツリーで表示する
 git log --graph --oneline --decorate --all
+
+# 自分の操作の履歴（headがどこを指していたか）
+git reflog
 ```
 
 ### リモートの変更を取り込む
 
 ```bash
-# リモートの最新コミットを取得し、origin/main の追跡ブランチを更新する
+#mainの状態を最新にしたいときは、mainにうつってから実行する
+git swtich main
+
+# これは毎日うったほうがいい。
+# 最新のコミットをダウンロードし、リモート追跡ブランチ（origin/main）の位置を更新する。ローカルmainと作業中のファイルは変わらない。
 git fetch origin
 
-# 取得済みの origin/main を、現在のブランチに fast-forward で取り込む
+# mergeの前に作業中の変更があればstashする。
+
+
+# 自分のブランチに未取り込みのmainのコミットを表示（何も出なければ取り込み不要）
+git log --oneline HEAD..origin/main
+
+# 取り込んだら必ずテストする。名称変更などrenameはここでしか見当たらない。
+
+
+
+# git status 
+
+# 3. 自分の現在位置（HEAD）から見て、origin/main に新しく増えているコミット一覧を確認
+git log HEAD..origin/main --oneline
+
+# mainブランチをorigin/mainまでfast-forwardで進める。
 git merge --ff-only origin/main
 
-# 作業ツリー（今編集しているファイル） ⇄ ステージングエリア（git add 済みの状態）
-git diff 
+# git fetchとgti mergeをまとめて実行する。
+git pull --ff-only origin main
 
-# 比較対象: ステージングエリア ⇄ 直前の最新コミット（HEAD）
-git diff --cached
+# --pruneは、リモートで削除されたブランチがあったら、ローカルのリモート追跡ブランチも消す
+git pull --ff-only --prune
 
-# どのファイルが、どれくらい変更されたか（変更の統計・サマリー）」をひと目で把握する
-git diff --stat
+# 確認観点：git status で Your branch is up to date with 'origin/main'. と表示され、git branch -a でリモートから消えた origin/... が一覧から消えていれば完了です。
+```
 
+### 日々の作業＋コミット
+```bash
+# --- 毎日実施 ---
+git status                         # まず未コミットの変更がないか確認
+git switch main
+git fetch origin --prune
+git merge --ff-only origin/main    # または git pull --ff-only
+
+# 作業中のブランチがある場合
+git switch feature/xxx
+git log --oneline HEAD..origin/main   # 未取り込みのmainの変更を確認
+git merge origin/main                 # あれば取り込む → テスト／plan
+
+# --- 作業の流れ ---
+git switch -c feature/xxx
+
+# ↓ ここを意味の単位ごとに繰り返す
+git diff              # 作業ツリー ⇄ ステージ（add前の変更）
+git add -p            # 必要な変更だけステージ
+git diff --staged     # ステージ ⇄ 最新コミット（コミットされる中身）
+git commit -m "なぜ変えたか"
+git log --oneline -3  # コミットできたか確認
+
+git push -u origin feature/xxx   # 初回のみ。2回目以降は git push
+git status                       # リモートと同期できたか確認
 
 # 除外設定が聞いているか確認する
 git check-ignore -v apps/web/.next/
-
-# ブランチ削除
-git branch -d feature/xxxx
  
+```
 
+
+##  コンフリクト解消
+いずれ必ず出てきます。慌てずに次の順で進めれば大丈夫です。
+```bash
+
+git status
+# ファイル内の <<<<<<< ======= >>>>>>> を読んで、両方の意図を残すように編集
+git add <file>
+git commit                # merge の完了
+git merge --abort         # 分からなくなったら、merge前の状態に戻せる
+
+```
+
+## 作業Hの割り込みがはいったとき
+```bash
+git stash # 作業中の変更を一時退避
+
+git switch feature/xxx # 別ブランチで阿智王
+
+git statsh pop # 退避した変更を戻す
+
+```
+
+## 本番の切り戻し
+IaCでは「mainに入れた変更で問題が出たので戻したい」場面があります。そのときに使うのは reset ではなく revert です。打ち消すコミットを新しく作るので、履歴を書き換えずに安全に戻せます。
+```bash
+git revert <コミットID>   # その変更を打ち消すコミットを作る → PR → マージ
+```
+
+## GitHub側メモ
+```bash
+gh auth refresh --hostname github.com --scopes workflow #git pushがgithubに提示するOauthトークンに権限を追加
+gh auth status --hostname github.com #トークンスコープ
+```
+
+
+## 復旧コマンド
+```bash
+
+# addを取り消したい
+git restore --staged <file>
+
+# 直前のコミットを直したい（push前）
+git commit --amend
+git reset --soft HEAD-1 # コミットだけ取り消す。ステージされたまま
+git reset HEAD~1 # コミットとステージを取り消す（変更はファイルに残る）
+
+git revert
 
 ```
 

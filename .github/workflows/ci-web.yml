@@ -1,0 +1,61 @@
+# Github Actionsの画面に表示されるワークフロー名
+name: Web CI
+
+
+# ワークフローの実行条件
+on:
+  # Pull Requestの作成・更新時に実行する
+  pull_request:
+    # 以下のファイルに変更がある場合のみ実行する
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/ci-web.yml'
+
+    
+# 実行するジョブの定義
+jobs:
+
+  # ジョブの識別子
+  ci-web:
+
+    # Githubが提供するUbuntuの仮想マシン上で実行する
+    runs-on: ubuntu-latest  
+
+    # job内のrun小納戸に適用する共通設定
+    defaults:
+      run:
+        # コマンドの実行ディレクトリを指定する
+          working-directory: apps/web/
+    
+    # job内で実行する処理を順番に定義する
+    steps:
+
+      # 1. githubリポジトリからRunnerにソースコードを取得する
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      #2. Runner上でNodew.jsを利用できるようにする
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Node.jsのバージョン（Dockerfileと統一する）
+          node-version: '22'
+          
+          # npmパッケージのダウンロードキャッシュを有効化する
+          cache: npm
+
+          #キャッシュの識別に使用するロックファイルを指定すする
+          cache-dependency-path: apps/web/package-lock.json
+
+      #3. package.lock.jsonにしたがって、依存パッケージをインストールする
+      - name: Install dependencies
+        run: npm ci
+
+      # ④ ESlintによる静的解析でコードの品質をチェックする
+      - name: Lint
+        run: npm run lint
+
+      # ⑤ Next.jsの本番ビルドを実行し、
+      # コンパイルエラーや型エラーなどがないか確認する
+      - name: Build
+        run: npm run build  
