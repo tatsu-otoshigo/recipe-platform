@@ -8,7 +8,7 @@ on:
   pull_request:
     # 以下のファイルに変更がある場合のみ実行する
     paths:
-      - 'apps/weeb/**'
+      - 'apps/web/**'
       - '.github/workflows/ci-web.yml'
 
     

@@ -150,7 +150,12 @@ git statsh pop # 退避した変更を戻す
 IaCでは「mainに入れた変更で問題が出たので戻したい」場面があります。そのときに使うのは reset ではなく revert です。打ち消すコミットを新しく作るので、履歴を書き換えずに安全に戻せます。
 ```bash
 git revert <コミットID>   # その変更を打ち消すコミットを作る → PR → マージ
+```
 
+## GitHub側メモ
+```bash
+gh auth refresh --hostname github.com --scopes workflow #git pushがgithubに提示するOauthトークンに権限を追加
+gh auth status --hostname github.com #トークンスコープ
 ```
 
 
