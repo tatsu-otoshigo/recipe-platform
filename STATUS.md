@@ -5,9 +5,17 @@
 ## 作業再開
 
 - 作業場所は `~/projects/recipe-platform`。Webアプリは `apps/web/`。
-- 現在地は Docker化。作業ブランチ `feature/dockerize-web` に Dockerfile とビルド対象の除外設定をコミット済み。
-- 次にやることは、レビュー済みの `README.md` の Docker 手順をコミットし、T-013 の完了条件を確認すること。
-- その後は、ローカル Docker でビルド・起動を確認する（T-015）。CI 設定（T-014）や残タスクの最新状況は [WBS](https://docs.google.com/spreadsheets/d/1kV2muDEzD8aQBC8XFpUk5PAskgaYr4bqnVAvRnkglN8/edit) を参照。
+- [PR #4](https://github.com/tatsu-otoshigo/recipe-platform/pull/4) は GitHub の `main` にマージ済み（`068b2ba`）。次回から再開ルールやGitのTipsは別PRにまとめる。
+
+### 次のタスク
+
+| 段階 | 作業の目的 | 何をするか | 今の状態 | 完了条件 |
+|---|---|---|---|---|
+| T-013 Docker化の準備 | Webアプリのコンテナ化に必要なファイルの役割を理解する | PR #4のDockerfile・除外設定・READMEを確認する | マージ済み。各ファイルの用途の説明は確認待ち | Dockerfile・.gitignore・READMEがコミットされ、それぞれの用途を説明できる |
+| T-015 ローカルDockerで起動確認 | 手元でREADMEの手順を再現できることを確かめる | ビルド・起動し、ローカルからトップページにアクセスする | 完了。ビルド・起動コマンドの履歴と、同じイメージIDの `recipe-web:v1.2.0` が HTTP 200 を返すことを確認済み | `docker build` と `docker run` が成功し、`http://localhost:3000` でトップページが表示される |
+| **T-014 PR・CIチェック設定** | PRごとに確認を自動で実行できるようにする | 更新した `main` を起点に、GitHub ActionsでPR時に実行するCIチェックを設定する | **次に着手。別PRで進める** | PRを作成し、定義したCIチェックがGitHub上で実行される |
+
+全タスクと最新の進捗は [WBS](https://docs.google.com/spreadsheets/d/1kV2muDEzD8aQBC8XFpUk5PAskgaYr4bqnVAvRnkglN8/edit) を参照。
 
 ## 1. 現在のフェーズ
 
@@ -47,13 +55,7 @@ GitHubリポジトリ `tatsu-otoshigo/recipe-platform` を作成し、初回push
 
 `~/projects/recipe-platform`
 
-## 3. 次に実施すること
-
-1. T-013：レビュー済みのREADMEのコンテナ利用手順をコミットし、Dockerfileと除外設定の用途を説明できることを確認する。
-2. T-015：ローカルDockerでビルド・起動を検証する（T-014のCI設定は別途実施）。
-3. WBSに従い、未決定のDB・API・受け入れ基準などを具体化する。
-
-## 4. 開発上の注意点
+## 3. 開発上の注意点
 
 - WBSを進捗管理の正本とする。
 - 実装前に設計書を確認する。
