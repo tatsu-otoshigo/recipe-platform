@@ -1,0 +1,11 @@
+# 個人用cloud-init設定（公開用テンプレートはGit管理する）
+/cloud-init/**/user-data
+/cloud-init/**/user-data.yaml
+/cloud-init/**/user-data.yml
+/cloud-init/**/vendor-data
+/cloud-init/**/vendor-data.yaml
+/cloud-init/**/vendor-data.yml
+
+# 生成物・ローカル作業用ディレクトリ
+/generated/
+/local/

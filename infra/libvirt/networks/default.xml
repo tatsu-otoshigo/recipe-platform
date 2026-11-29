@@ -1,0 +1,19 @@
+<!-- 現行defaultを基にした希望構成。適用は未実施。 -->
+<network>
+  <name>default</name>
+  <uuid>73ab77bf-f0db-4952-9864-824297424776</uuid>
+  <forward mode='nat'>
+    <nat>
+      <port start='1024' end='65535'/>
+    </nat>
+  </forward>
+  <bridge name='virbr0' stp='on' delay='0'/>
+  <mac address='52:54:00:9e:9d:35'/>
+  <ip address='192.168.122.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.122.2' end='192.168.122.254'/>
+      <host mac='52:54:00:12:20:10' name='cp-1' ip='192.168.122.10'/>
+      <host mac='52:54:00:12:20:11' name='worker-1' ip='192.168.122.11'/>
+    </dhcp>
+  </ip>
+</network>
