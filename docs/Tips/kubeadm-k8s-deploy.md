@@ -1,6 +1,6 @@
 # ローカルKubernetes環境・kubeadm構築手順
 
-更新日：2026-11-29
+更新日：2026-12-01
 
 ## 目次
 
@@ -23,6 +23,7 @@
     - [2.4 VMディスクとcloud-init設定ディスクを準備する](#24-vmディスクとcloud-init設定ディスクを準備する)
     - [2.5 適用と接続確認](#25-適用と接続確認)
   - [3 ノード前提準備](#3-ノード前提準備)
+    - [3.1 OS設定（両VMで実行）](#31-os設定両vmで実行)
   - [4 Control Plane初期化](#4-control-plane初期化)
   - [5 Worker参加](#5-worker参加)
   - [6〜7 イメージの準備とデプロイ](#67-イメージの準備とデプロイ)
@@ -432,11 +433,85 @@ VMのみを再構築する場合は、接続元の既存鍵を再利用できる
 
 #### 2.5 適用と接続確認
 
-設定ファイルの作成と環境への適用は別の作業。まずXMLを検証し、イメージ・設定ディスク・ファイル権限を準備する。
+以下は新規構築時の手順。設定ファイルを作成しただけでは環境へ適用されない。既にVM起動・DHCP予約まで完了している場合は、登録・起動を繰り返さずSSH接続確認へ進む。
 
-既存 `default` の現行XMLを保存して差分を確認し、DHCP予約を反映する。ネットワークXMLの再定義だけでは稼働中の設定へ反映されない。予約だけなら `virsh net-update` の `--live --config` で現在と永続設定を更新できる。適用時の予約値は `infra/libvirt/networks/default.xml` を正本とする。ネットワーク停止・再起動は接続中VMの通信に影響する。
+**接続先と準備済みファイルの確認**
 
-VM定義・起動は同じ `qemu:///system` 接続先で行う。
+同じシェルで以下を実行する。`LIBVIRT_DEFAULT_URI` により、以降の `virsh` は `qemu:///system` を操作する。
+
+```bash
+export LIBVIRT_DEFAULT_URI=qemu:///system
+cd ~/projects/recipe-platform/infra/libvirt
+sudo ls -l /var/lib/libvirt/images/{CP-1,Worker-1}.qcow2 \
+  /var/lib/libvirt/images/{CP-1,Worker-1}-seed.iso
+virsh list --all
+```
+
+4ファイルが存在し、所有者・グループが `libvirt-qemu:kvm`、権限が `-rw-r-----` であることを確認する。`{CP-1,Worker-1}` はBashが決まった2つの名前へ展開するため、ディレクトリの一覧権限を必要とする `*` と違い、この環境でも使用できる。VM一覧に同名VMがある場合は、既存定義を上書きせず内容を確認する。
+
+**現行ネットワークの保存と差分確認**
+
+```bash
+network_backup_dir=$(mktemp -d /tmp/recipe-libvirt-network.XXXXXX)
+virsh net-dumpxml default > "$network_backup_dir/default-live.xml"
+virsh net-dumpxml default --inactive > "$network_backup_dir/default-persistent.xml"
+diff -u "$network_backup_dir/default-live.xml" networks/default.xml
+```
+
+変更前の稼働中・永続設定を一時ディレクトリへ保存する。今回の初回適用前は、設定上の差分がDHCP予約の `<host>` 2行だけであることを確認した。XMLコメントと末尾空行の差は設定変更ではない。`diff` は差分があると終了コード1になる。UUID・NAT・ブリッジ・サブネットなどに想定外の変更があれば、適用前に確認する。
+
+**DHCP予約の反映（次のどちらか一方）**
+
+予約値の正本は `networks/default.xml`。予約2件だけを追加する場合は、次の方法で稼働中・永続設定の両方を更新できる。ネットワークの再起動は不要。既に同じ予約が存在する場合は追加を繰り返さない。
+
+```bash
+virsh net-update default add-last ip-dhcp-host \
+  "<host mac='52:54:00:12:20:10' name='cp-1' ip='192.168.122.10'/>" \
+  --live --config
+virsh net-update default add-last ip-dhcp-host \
+  "<host mac='52:54:00:12:20:11' name='worker-1' ip='192.168.122.11'/>" \
+  --live --config
+```
+
+今回のユーザー操作では、VM起動前に次の方法でXML全体を登録し、ネットワークを再起動して反映した。`net-define` だけでは稼働中の設定は変わらない。**この方法は `default` を利用するVMがすべて停止している場合に限る。** `net-destroy` はネットワークを停止し、接続中VMの通信に影響する。
+
+```bash
+virsh net-define --validate networks/default.xml
+virsh net-destroy default && virsh net-start default
+```
+
+いずれかの方法で反映した後、次で稼働中・永続設定の両方に予約2件があることと、ネットワークがactive・自動起動有効・永続化済みであることを確認する。
+
+```bash
+virsh net-dumpxml default --xpath '/network/ip/dhcp/host'
+virsh net-dumpxml default --inactive --xpath '/network/ip/dhcp/host'
+virsh net-list --all
+```
+
+**VMの登録・起動とIP確認**
+
+```bash
+virsh define --validate domains/CP-1.xml
+virsh define --validate domains/Worker-1.xml
+virsh start CP-1
+virsh start Worker-1
+virsh list --all
+virsh domiflist CP-1
+virsh domiflist Worker-1
+virsh domifaddr CP-1
+virsh domifaddr Worker-1
+```
+
+`define --validate` はXMLをスキーマ検証して永続定義を登録し、`start` は登録したVMを起動する。`domiflist`・`domifaddr` の対象VMは1回につき1台指定する。初回起動直後はIP取得まで少し時間がかかる場合がある。
+
+| VM名 | 状態 | 接続先ネットワーク | MACアドレス | 取得IP |
+|---|---|---|---|---|
+| CP-1 | running | default | `52:54:00:12:20:10` | `192.168.122.10/24` |
+| Worker-1 | running | default | `52:54:00:12:20:11` | `192.168.122.11/24` |
+
+`vnet0`・`vnet1` などのホスト側インターフェース名は起動状況で変わるため、名前自体を完了条件にしない。IPが表示されてもSSH接続・cloud-init完了の確認は別途行う。
+
+**SSH接続と初期設定の確認**
 
 完了条件は各VMへ指定ユーザーでSSH鍵認証できること、`cloud-init status --wait` がエラーなく完了すること、再起動後も予約したIPで接続できること。
 
@@ -458,11 +533,127 @@ sudo -n whoami
 
 cloud-initがエラーなく完了し、`sudo -n whoami` が `root` を返すことを確認する。
 
+**作業再開時のホスト操作（2026-12-01）**
+
+ホストでVMの状態を確認し、停止しているVMを起動する。次の共通コマンドは `vm_name` を `CP-1`・`Worker-1` に置き換えて、それぞれに実行する。既に `running` のVMへ `start` を繰り返す必要はない。
+
+```bash
+virsh -c qemu:///system list --all
+vm_name='CP-1'
+virsh -c qemu:///system start "$vm_name"
+virsh -c qemu:///system list --all
+```
+
+起動後は前述の予約IPへSSH接続し、各VM内で後述のOS設定を行う。ホスト履歴では両VMの起動・SSH接続に加え、CP-1への次の再起動要求を確認した。
+
+```bash
+virsh -c qemu:///system reboot CP-1
+```
+
+再起動要求の受付と再起動の成立は別である。今回の履歴にはコマンドの日時・出力・終了コードがないため、この要求で再起動したとは断定しない。再起動の成立はゲストのboot IDと起動履歴で確認する（3.1参照）。Worker-1への同じホスト操作は今回追加された履歴にはなく、両VM内にはゲスト側の再起動操作が残っている。
+
 ### 3 ノード前提準備
 
-- kubeletはswapが有効だと起動に失敗する (既定)。`swapoff` と `/etc/fstab` の両方で無効にする。
-- 両ノードで同じ設定になるよう、手順をスクリプトまたはAnsibleにまとめる方針とする (`overview.md` ではOS・ミドルウェア構成をAnsibleで管理)。
+- 今回はswapを使わない方針とし、現在の状態と起動時の設定を確認する。
+- 両ノードのOS設定は [Ansible](../../infra/ansible/README.md) で管理する。以後のOS設定の適用・確認は同READMEを入口とする。
 - kubeadm / kubelet / kubectlは公式のaptリポジトリから導入し、意図しない自動更新を防ぐためバージョンを固定 (`apt-mark hold`) する。
+
+#### 3.1 OS設定（両VMで実行）
+
+以下はCP-1・Worker-1の**それぞれにSSH接続し、各VM内で実行する**。共通のコマンドは1回だけ記載する。ホストOSの設定は変更しない。
+
+この節のコマンドは初回に手動設定した内容の記録。以後は [OS設定用Playbook](../../infra/ansible/playbooks/os-setup.yml) と [実行手順](../../infra/ansible/README.md) を使う。Ansibleの対象はswap・カーネルモジュール・sysctlのみで、再起動は別途実施する。
+
+**swapの確認と無効化**
+
+```bash
+hostname
+swapon --show
+free -h
+sudo swapoff -a
+sudo cp -a /etc/fstab /etc/fstab.bak
+grep -n swap /etc/fstab
+```
+
+`hostname` で接続先を確認する。`swapon --show` が空で、`free -h` のSwap合計が0Bならswapは使われていない。`swapoff -a` は現在のswapを無効にする操作で、起動時の設定は変更しない。
+
+今回の両VMには `/etc/fstab` にswapの登録がなく、ファイルの編集は行っていない。`grep` に一致がない場合の終了ステータス1は、ここでは該当行がないことを示す。バックアップは初回編集前に作成し、再作業時には既存バックアップを上書きしない。別環境でswapの有効な登録がある場合は、保存したうえで該当行をコメントアウトし、再起動後に確認する。
+
+**カーネルモジュールの確認・読み込み・永続化**
+
+```bash
+modinfo -F filename overlay
+modinfo -F filename br_netfilter
+modinfo -F filename bridge
+modinfo -F depends br_netfilter
+lsmod | grep -E '^(overlay|br_netfilter|bridge)\s'
+
+sudo modprobe overlay
+sudo modprobe br_netfilter
+
+sudo tee /etc/modules-load.d/k8s.conf <<'EOF'
+overlay
+br_netfilter
+EOF
+
+cat /etc/modules-load.d/k8s.conf
+lsmod | grep -E '^(overlay|br_netfilter|bridge)\s'
+```
+
+`overlay` はコンテナのファイルシステムで利用し、`br_netfilter` はブリッジを通る通信をフィルタリングするために利用する。`bridge` は依存関係で読み込まれるため、永続設定には `overlay` と `br_netfilter` を記載する。`modprobe` は現在のOSへ読み込み、`/etc/modules-load.d/k8s.conf` は次回起動時の読み込みを指定する。
+
+**通信設定の保存と適用**
+
+```bash
+sysctl net.bridge.bridge-nf-call-iptables
+sysctl net.bridge.bridge-nf-call-ip6tables
+sysctl net.ipv4.ip_forward
+
+sudo tee /etc/sysctl.d/99-kubernetes.conf <<'EOF'
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward = 1
+EOF
+
+cat /etc/sysctl.d/99-kubernetes.conf
+sudo sysctl -p /etc/sysctl.d/99-kubernetes.conf
+sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward
+```
+
+ブリッジを通るIPv4・IPv6通信のフィルタリングと、IPv4パケットの転送を有効にする。設定ファイルへ保存したあと、`sysctl -p` でそのファイルを現在のOSへ適用する。確認時は3項目すべてが `1` を返すこと。
+
+**再起動後の確認**
+
+各VMで再起動前のboot IDを控え、ゲストOS内から再起動する。
+
+```bash
+cat /proc/sys/kernel/random/boot_id
+sudo systemctl reboot
+```
+
+SSH切断後、同じ予約IPへ再接続し、以下を実行する。
+
+```bash
+hostname
+cat /proc/sys/kernel/random/boot_id
+swapon --show
+free -h
+lsmod | grep -E '^(overlay|br_netfilter|bridge)\s'
+sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward
+systemctl status systemd-modules-load --no-pager
+systemctl status systemd-sysctl --no-pager
+```
+
+完了条件は、両VMでboot IDが変わり、同じ予約IPへ接続でき、swap合計が0B、モジュールが読み込み済み、sysctlの3項目がすべて `1` であること。起動時に設定を読み込む2サービスは `active (exited)` かつ終了ステータスが成功であればよい。
+
+**2026-12-01の確認結果**
+
+- ユーザー操作は両VMの `/home/tkmt/.bash_history` で確認。履歴には実行結果や各コマンドの日時が残っていないため、Codexが現在の設定・ファイル更新時刻・起動履歴を読み取り専用で照合した。
+- 設定ファイルの最終更新後、CP-1は22:17 JST、Worker-1は22:19 JSTに起動。前回と異なるboot IDをjournalで確認し、両VMへ予約IPでSSH接続できた。
+- 再起動後も両VMのswapは0Bで、fstabにswap登録なし、swap unitもなし。`overlay`・`br_netfilter`・`bridge` は読み込み済み、sysctlの3項目はすべて `1`。
+- `systemd-modules-load`・`systemd-sysctl` は両VMで `active (exited)`、`Result=success`、`ExecMainStatus=0`。①OS設定の完了条件を満たした。containerdとKubernetesツールの導入は別途確認するため、T-066全体は未完了。
+- ホストの保存済み `~/.bash_history` は当初00:17 JST更新だったが、ユーザーの履歴保存後、22:31 JST更新のファイルで両VMの起動・SSH接続とCP-1への再起動要求を追加確認した。操作時間帯の21:45〜22:15はユーザー申告であり、個々のコマンドの日時は履歴から確定できない。`logs/user-shell/` に今回分の記録はない。
+- ユーザー依頼によりCodexがOS設定のみをAnsible化。ansible-core 2.16.3で構文チェック成功、両VMの `--check --diff` は `changed=0 unreachable=0 failed=0`。実適用・再適用と未設定VMからの構築は未検証。VMの設定変更や再起動は実行していない。
 
 ### 4 Control Plane初期化
 

@@ -1,0 +1,86 @@
+---
+# KubernetesノードのOS設定
+- name: Configure operating system for Kubernetes nodes
+  hosts: kubernetes_nodes
+  become: true
+  tasks:
+    # 対象がUbuntu 24.04であることを確認する
+    - name: Verify Ubuntu 24.04
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+        fail_msg: このPlaybookはローカルVMのUbuntu 24.04を対象としています。
+
+    # 使用中のswapを確認する
+    - name: Check active swap
+      ansible.builtin.command:
+        cmd: swapon --show --noheadings
+      register: active_swap
+      changed_when: false
+      check_mode: false
+
+    # 使用中のswapを無効にする
+    - name: Disable active swap
+      ansible.builtin.command:
+        cmd: swapoff -a
+      when: active_swap.stdout | length > 0
+      changed_when: true
+
+    # fstabのswap登録をコメントアウトする
+    - name: Comment out swap entries in fstab
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^([ \t]*[^#\s]\S*[ \t]+\S+[ \t]+swap[ \t]+.*)$'
+        replace: '# \1'
+        backup: true
+
+    # 起動時に読み込むモジュールを保存する
+    - name: Persist kernel module configuration
+      ansible.builtin.copy:
+        src: k8s.conf
+        dest: /etc/modules-load.d/k8s.conf
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+
+    # 現在のOSにモジュールを読み込む
+    - name: Load kernel modules
+      ansible.builtin.command:
+        argv:
+          - modprobe
+          - '{{ item }}'
+        creates: '/sys/module/{{ item }}'
+      loop:
+        - overlay
+        - br_netfilter
+
+    # 起動時の通信設定を保存する
+    - name: Persist sysctl configuration
+      ansible.builtin.copy:
+        src: 99-kubernetes.conf
+        dest: /etc/sysctl.d/99-kubernetes.conf
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+      register: sysctl_config
+
+    # 現在の通信設定を確認する
+    - name: Check current sysctl values
+      ansible.builtin.command:
+        cmd: >-
+          sysctl -n net.bridge.bridge-nf-call-iptables
+          net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward
+      register: sysctl_current
+      changed_when: false
+      check_mode: false
+      failed_when: sysctl_current.rc != 0 and not ansible_check_mode
+
+    # 保存した通信設定を現在のOSへ適用する
+    - name: Apply sysctl configuration
+      ansible.builtin.command:
+        cmd: sysctl -p /etc/sysctl.d/99-kubernetes.conf
+      when: sysctl_config.changed or sysctl_current.stdout_lines != ['1', '1', '1']
+      changed_when: true
