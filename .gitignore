@@ -15,6 +15,27 @@ service-account*.json
 *.key
 *.p12
 *.pfx
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+
+# ==================================================
+# Virtual machines / Installation images
+# ==================================================
+*.qcow
+*.qcow2
+*.img
+*.iso
+*.raw
+*.vdi
+*.vmdk
+*.vhd
+*.vhdx
+*.fd
+*.qcow2.*
+*.img.*
+*.iso.*
 
 # ==================================================
 # Node.js / Next.js
