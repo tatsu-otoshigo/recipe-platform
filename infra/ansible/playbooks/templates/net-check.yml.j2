@@ -1,0 +1,53 @@
+# 検証用リソースを専用Namespaceにまとめる。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ verification_namespace }}
+---
+# Control Plane上にHTTPサーバーを配置する。
+apiVersion: v1
+kind: Pod
+metadata:
+  name: net-server
+  namespace: {{ verification_namespace }}
+  labels:
+    app: net-server
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: {{ groups['control_plane'][0] }}
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  containers:
+    - name: nginx
+      image: {{ verification_server_image }}
+      ports:
+        - containerPort: 80
+---
+# 最初のWorkerにクライアントを配置し、ノード間通信を検証する。
+apiVersion: v1
+kind: Pod
+metadata:
+  name: net-client
+  namespace: {{ verification_namespace }}
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: {{ groups['workers'][0] }}
+  containers:
+    - name: client
+      image: {{ verification_client_image }}
+      command: [sleep, '86400']
+---
+# 同じサーバーへServiceのIPとDNS名で接続できるようにする。
+apiVersion: v1
+kind: Service
+metadata:
+  name: net-server
+  namespace: {{ verification_namespace }}
+spec:
+  selector:
+    app: net-server
+  ports:
+    - port: 80
+      targetPort: 80

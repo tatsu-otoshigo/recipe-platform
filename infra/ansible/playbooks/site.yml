@@ -1,0 +1,11 @@
+---
+# VM作成・復旧・アップグレードは対象外。
+# 変更前に対象・経路・既存設定の整合性を確認する。
+- import_playbook: preflight.yml
+
+# 既存のOS設定を利用し、runtimeとKubernetesツールを導入する。
+- import_playbook: os-setup.yml
+- import_playbook: node-setup.yml
+
+# 初期化・CNI導入・Worker参加とシステムPodの確認を行う。
+- import_playbook: kubeadm-cluster.yml

@@ -10,7 +10,7 @@
         that:
           - ansible_facts['distribution'] == 'Ubuntu'
           - ansible_facts['distribution_version'] == '24.04'
-        fail_msg: このPlaybookはローカルVMのUbuntu 24.04を対象としています。
+        fail_msg: This playbook supports Ubuntu 24.04 nodes.
 
     # 使用中のswapを確認する
     - name: Check active swap
@@ -55,6 +55,7 @@
       loop:
         - overlay
         - br_netfilter
+        - vxlan
 
     # 起動時の通信設定を保存する
     - name: Persist sysctl configuration

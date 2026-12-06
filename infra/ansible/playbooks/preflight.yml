@@ -1,0 +1,181 @@
+---
+- name: Check inventory and existing nodes before changes
+  hosts: kubernetes_nodes
+  become: true
+  tasks:
+    # 対象OS・役割分担・バージョン指定を確認する。
+    - name: Verify supported topology and OS
+      ansible.builtin.assert:
+        that:
+          - groups.get('control_plane', []) | length == 1
+          - groups.get('workers', []) | length >= 1
+          - (groups['control_plane'] + groups['workers']) | unique | length == groups['kubernetes_nodes'] | length
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+          - ansible_facts['architecture'] == 'x86_64'
+          - ansible_facts['hostname'] == inventory_hostname
+          - not (inventory_hostname in groups['control_plane'] and inventory_hostname in groups['workers'])
+          - kubernetes_version == 'v' + kubernetes_package_version.split('-')[0]
+          - kubernetes_minor == kubernetes_version.rsplit('.', 1)[0]
+          - flannel_version == 'v0.28.11'
+        fail_msg: Check inventory, hostnames, Ubuntu 24.04 amd64, and pinned versions.
+
+    # ノードとAnsible実行ホストの経路を読み、CIDRの重複を検出する。
+    - name: Read connected networks
+      ansible.builtin.command: ip -j -4 route show table main
+      register: node_routes
+      changed_when: false
+      check_mode: false
+
+    - name: Read controller host networks
+      ansible.builtin.command: ip -j -4 route show table main
+      delegate_to: localhost
+      become: false
+      run_once: true
+      register: controller_routes
+      changed_when: false
+      check_mode: false
+
+    - name: Validate CIDRs against node routes and addresses
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import ipaddress, json, sys
+            pod, svc = [ipaddress.ip_network(x, strict=True) for x in sys.argv[1:3]]
+            mask = int(sys.argv[3])
+            addresses = json.loads(sys.argv[4])
+            routes = json.load(sys.stdin)
+            assert pod.version == svc.version == 4
+            assert not pod.overlaps(svc), 'Pod/Service CIDR overlap'
+            assert pod.prefixlen <= mask <= 30, 'Invalid node CIDR mask'
+            assert 2 ** (mask - pod.prefixlen) >= len(addresses), 'Insufficient node CIDRs'
+            for addr in addresses:
+                ip = ipaddress.ip_address(addr)
+                assert ip not in pod and ip not in svc, 'Node IP overlaps cluster CIDR'
+            for route in routes:
+                dst = route.get('dst', 'default')
+                if dst == 'default':
+                    continue
+                net = ipaddress.ip_network(dst, strict=False)
+                # 既存クラスタのCNI経路は重複確認から除外する。
+                if route.get('dev') in ('cni0', 'flannel.1'):
+                    continue
+                assert not net.overlaps(pod) and not net.overlaps(svc), f'Route overlaps: {dst}'
+          - '{{ pod_cidr }}'
+          - '{{ service_cidr }}'
+          - '{{ node_cidr_mask | string }}'
+          - "{{ groups['kubernetes_nodes'] | map('extract', hostvars, 'ansible_host') | list | to_json }}"
+        stdin: '{{ ((node_routes.stdout | from_json) + (controller_routes.stdout | from_json)) | to_json }}'
+      changed_when: false
+      check_mode: false
+
+    # ファイアウォールは参照のみとし、想定外の構成では停止する。
+    - name: Read firewall status without changing rules
+      ansible.builtin.command: ufw status
+      register: firewall_status
+      changed_when: false
+      check_mode: false
+      environment:
+        LC_ALL: C
+
+    - name: Require reviewed firewall configuration
+      ansible.builtin.assert:
+        that:
+          - "'Status: inactive' in firewall_status.stdout"
+        fail_msg: >-
+          UFW is active. Review API, kubelet, and VXLAN rules before proceeding. Firewall rules are not
+          changed automatically.
+
+    # 導入済みパッケージを照合し、意図しない更新・ダウングレードを防ぐ。
+    - name: Read installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Refuse implicit package upgrades or downgrades
+      ansible.builtin.assert:
+        that:
+          - >-
+            item.key not in ansible_facts.packages or
+            ansible_facts.packages[item.key][0].version == item.value
+        fail_msg: >-
+          Installed package versions differ from the inventory. Plan upgrades or downgrades separately.
+      loop: '{{ expected_packages | dict2items }}'
+      vars:
+        expected_packages:
+          containerd: '{{ containerd_package_version }}'
+          runc: '{{ runc_package_version }}'
+          kubeadm: '{{ kubernetes_package_version }}'
+          kubelet: '{{ kubernetes_package_version }}'
+          kubectl: '{{ kubernetes_package_version }}'
+          kubernetes-cni: '{{ kubernetes_cni_package_version }}'
+
+    # 既存Control Planeのネットワーク・バージョンを変更前に照合する。
+    - name: Read existing control plane marker
+      ansible.builtin.stat:
+        path: /etc/kubernetes/admin.conf
+      register: existing_admin
+      when: inventory_hostname in groups['control_plane']
+
+    - name: Check existing cluster settings before making changes
+      when:
+        - inventory_hostname in groups['control_plane']
+        - existing_admin.stat.exists
+      block:
+        - name: Read existing kubeadm configuration
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - -n
+              - kube-system
+              - get
+              - configmap
+              - kubeadm-config
+              - -o
+              - 'jsonpath={.data.ClusterConfiguration}'
+          register: existing_cluster
+          changed_when: false
+          check_mode: false
+
+        - name: Refuse cluster network or version changes
+          ansible.builtin.assert:
+            that:
+              - (existing_cluster.stdout | from_yaml).networking.podSubnet == pod_cidr
+              - (existing_cluster.stdout | from_yaml).networking.serviceSubnet == service_cidr
+              - (existing_cluster.stdout | from_yaml).kubernetesVersion == kubernetes_version
+            fail_msg: >-
+              Existing cluster settings differ from the inventory. Automatic reconfiguration and
+              reinitialization are disabled.
+
+    # kubelet設定から接続先だけを読み、認証情報は出力しない。
+    - name: Read only existing worker API endpoint
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            from pathlib import Path
+            p = Path('/etc/kubernetes/kubelet.conf')
+            if p.exists():
+                lines = [line.strip() for line in p.read_text().splitlines()]
+                endpoints = [line.split(':', 1)[1].strip() for line in lines if line.startswith('server:')]
+                assert len(endpoints) == 1, 'Unexpected kubelet configuration'
+                print(endpoints[0])
+      register: worker_endpoint
+      when: inventory_hostname in groups['workers']
+      changed_when: false
+      check_mode: false
+
+    - name: Refuse existing workers pointing to a different API server
+      ansible.builtin.assert:
+        that:
+          - >-
+            worker_endpoint.stdout | length == 0 or
+            worker_endpoint.stdout == 'https://' +
+            hostvars[groups['control_plane'][0]].ansible_host + ':6443'
+        fail_msg: >-
+          The worker API endpoint differs from the inventory. Automatic migration to another cluster is
+          disabled.
+      when: inventory_hostname in groups['workers']

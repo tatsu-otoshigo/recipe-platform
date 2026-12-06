@@ -1,0 +1,13 @@
+# 実行時だけ生成する参加設定。トークンを含むためstdinで渡し、保存・表示しない。
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: JoinConfiguration
+discovery:
+  bootstrapToken:
+    apiServerEndpoint: "{{ hostvars[groups['control_plane'][0]].ansible_host }}:6443"
+    token: "{{ join_token.stdout }}"
+    caCertHashes:
+      - "sha256:{{ cluster_ca_hash.stdout }}"
+# 参加するノードの識別子とCRI接続先。
+nodeRegistration:
+  name: {{ inventory_hostname }}
+  criSocket: {{ cri_socket }}

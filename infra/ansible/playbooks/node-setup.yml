@@ -1,0 +1,117 @@
+---
+- name: Install pinned runtime and Kubernetes packages
+  hosts: kubernetes_nodes
+  become: true
+  tasks:
+    # APTの前提パッケージ・公開署名鍵・リポジトリを準備する。
+    - name: Install repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gpg
+          - openssl
+          - iptables
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create apt keyring directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Install public repository signing key
+      ansible.builtin.get_url:
+        url: 'https://pkgs.k8s.io/core:/stable:/{{ kubernetes_minor }}/deb/Release.key'
+        dest: /etc/apt/keyrings/kubernetes-apt-keyring.asc
+        checksum: 'sha256:{{ kubernetes_key_sha256 }}'
+        mode: '0644'
+
+    - name: Configure Kubernetes repository
+      ansible.builtin.copy:
+        content: |
+          deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.asc] https://pkgs.k8s.io/core:/stable:/{{ kubernetes_minor }}/deb/ /
+        dest: /etc/apt/sources.list.d/kubernetes.list
+        mode: '0644'
+        backup: true
+      register: kubernetes_repository
+
+    # 構成管理対象を指定バージョンで導入し、計画外の更新を固定する。
+    - name: Install exact package versions
+      ansible.builtin.apt:
+        name:
+          - 'containerd={{ containerd_package_version }}'
+          - 'runc={{ runc_package_version }}'
+          - 'kubeadm={{ kubernetes_package_version }}'
+          - 'kubelet={{ kubernetes_package_version }}'
+          - 'kubectl={{ kubernetes_package_version }}'
+          - 'kubernetes-cni={{ kubernetes_cni_package_version }}'
+        state: present
+        update_cache: '{{ kubernetes_repository.changed }}'
+        allow_downgrade: false
+
+    - name: Hold managed packages for planned upgrades
+      ansible.builtin.dpkg_selections:
+        name: '{{ item }}'
+        selection: hold
+      loop:
+        - containerd
+        - runc
+        - kubeadm
+        - kubelet
+        - kubectl
+        - kubernetes-cni
+
+    # CRIとcgroupを設定し、変更がある場合だけcontainerdを再起動する。
+    - name: Create containerd configuration directory
+      ansible.builtin.file:
+        path: /etc/containerd
+        state: directory
+        mode: '0755'
+
+    - name: Configure containerd CRI and systemd cgroups
+      ansible.builtin.template:
+        src: containerd.toml.j2
+        dest: /etc/containerd/config.toml
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+      notify: Restart containerd
+
+    - name: Apply runtime configuration before bootstrapping
+      ansible.builtin.meta: flush_handlers
+
+    # containerdの起動とkubeletの自動起動を設定する。
+    - name: Enable and start containerd
+      ansible.builtin.systemd_service:
+        name: containerd
+        enabled: true
+        state: started
+
+    - name: Enable kubelet
+      ansible.builtin.systemd_service:
+        name: kubelet
+        enabled: true
+        daemon_reload: true
+
+    # 実適用時にCRIプラグインの登録状態を確認する。
+    - name: Verify runtime CRI plugin registration
+      ansible.builtin.command: ctr plugins ls
+      register: runtime_plugins
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+      failed_when: >-
+        runtime_plugins.rc != 0 or
+        not (runtime_plugins.stdout is search('io.containerd.cri.v1\s+runtime\s+linux/amd64\s+ok')) or
+        not (runtime_plugins.stdout is search('io.containerd.grpc.v1\s+cri\s+linux/amd64\s+ok'))
+
+  handlers:
+    # 設定変更通知を受けたときだけ実行する。
+    - name: Restart containerd
+      ansible.builtin.systemd_service:
+        name: containerd
+        state: restarted
