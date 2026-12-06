@@ -1,6 +1,6 @@
 # Recipe Platform｜開発状況
 
-更新日：2026-12-01
+更新日：2026-12-06
 
 ## 作業再開
 
@@ -9,9 +9,89 @@
 
 ### 次のタスク
 
-次の着手対象は **T-066のcontainerd導入**。2026-12-01に両VMの①OS設定は完了確認済み。Kubernetesツール導入も残っているため、T-066全体は進行中。
+T-067のクラスタ初期化・Worker参加とT-068のCNI導入・疎通確認は完了。**T-070のkubeadm環境のIaC化は、ユーザー判断により実装・事前検証までを今回の範囲として完了**。別VMでの再構築実証は未実施で、必要時の後続検証とする。検証用リソースの片付けとレシピアプリのデプロイは後続。T-066のノード前提準備は2026-12-06に完了。両VMのkubeadm・kubelet・kubectlは `v1.37.3`（パッケージ `1.37.3-1.1`）で揃い、3パッケージの更新固定を確認済み。OS設定とcontainerdの稼働・設定も確認済み。両ノードのReadyとシステムPodのRunningを確認済み。検証用Podでノード間・Service・DNS通信は確認済み。レシピアプリのデプロイは未実施。
 
-①OS設定は [infra/ansible](infra/ansible/README.md) へAnsible化済み。構文チェックと両VMのチェックモードは成功（両VMとも `changed=0 failed=0`）。実適用・再適用と未設定VMからの構築は未検証。次回以降のOS設定はこのPlaybookで管理する。
+①OS設定は [infra/ansible](infra/ansible/README.md) へAnsible化済み。構文チェックと両VMのチェックモードは成功（両VMとも `changed=0 failed=0`）。実適用・再適用と未設定VMからの構築は未検証。2026-12-05のユーザー希望により、当面は学習のため手作業で進める。containerdの手順は [構築手順の3.2](docs/Tips/kubeadm-k8s-deploy.md#32-containerd導入設定各vmで手作業) を参照する。
+
+### T-070：kubeadm環境のIaC化（完了・2026-12-06）
+
+- 追加依頼：ホスト・cp-1・worker-1の `tkmt` に `k`・`kgn`・`kgpa`・`kctx` とkubectl/kのBash補完を反映。AnsibleのOS設定へ `shell` タグで追加し、構文検証・チェックモード・両VMへの実適用・再適用（両VMとも `changed=0 failed=0`）に成功。3環境の対話Bashで定義・補完候補を確認済み。変更したのはシェル設定のみで、クラスタ再構築の検証は引き続き未実施。
+
+- ユーザー指示により、今回の完了条件を「IaC実装・構文検証・設定検証・既存VMでのチェックモード成功・手順記録」に変更し、確認済みの実績に基づいて完了とした。別VMでの再構築実証と再適用の冪等性確認は今回の完了条件から外し、必要時の後続検証とする。コードは未コミット。
+
+- 追加レビューに基づき、Ansible READMEへ各ファイルの位置づけ・参照元・生成先・設定変更箇所を一覧化。処理ブロックごとの日本語コメントと英語の実行時メッセージへ整理した。
+- エディタの `cluster.yml` に対するRKEスキーマ誤判定を避け、`kubeadm-cluster.yml` へ改名し呼び出し元も更新。IPは環境別inventoryに集約し、固定IPとDHCP予約の整合性・別環境への移植方法をREADMEへ記録した。
+- 整理後の構文チェック、英語メッセージ検査、既存両VMのpreflight（`changed=0 failed=0`）、kubeadm・containerd設定検証、Flannel・検証リソースのserver dry-runに成功。実環境への設定変更は行っていない。
+
+- ユーザー依頼により既存 `infra/ansible` を拡張。OS設定・inventory・libvirt資産を再利用し、固定パッケージ導入、containerd、kubeadm初期化、Flannel、Worker参加、Ready確認を追加。別PlaybookでPod・Service・DNS通信を検証する。バックアップ・レストアは対象外。
+- 参加トークンは実行時のみ有効期限10分で生成し、stdinで渡して処理後に削除を試みる。初期化・トークン・join・kubeconfigのタスクは出力を抑制し、機密値をGitに保存しない。
+- OS・主要パッケージ・コンポーネントイメージの実測バージョン、実行場所とコマンドを [構築手順書](docs/Tips/kubeadm-k8s-deploy.md#ansibleによる再構築) に記録。
+- 構文検証、テンプレートのレンダリング・YAML/TOML解析、kubeadm自身によるinit/join設定検証、containerd設定の実効値比較に成功。既存VMでのチェックモードは成功（設定変更なし、差分予告あり）。
+- Flannel・検証リソースのserver dry-runも成功。Flannelは手作業時と同じ公式リリース添付ファイルに揃え、既存クラスタとの `unchanged` を確認。重複CIDR時の停止・機密値の典型パターン検査にも成功。WBSへT-070を進行中として追加し、再構築実証を残件として記録した。
+- 未検証：新規VMへの実適用、自動初期化・Worker参加、通信検証Playbookの実適用、再実行による冪等性。実環境への適用・VM作成・削除・再起動は行っていない。IaCからの再構築実証は未完了。
+
+### T-068：CNI導入・疎通確認（完了・2026-12-06）
+
+- ユーザーによる検証後、Codexが読み取りの状態確認とHTTP・DNSリクエストで再確認。cp-1のnet-server `10.244.0.4`、worker-1のnet-client `10.244.1.2` はともに `1/1 Running`・再起動0回。
+- クライアントからPod IP・Service IP `10.96.2.205`・DNS名 `net-server.net-check.svc.cluster.local` の3経路でnginxのHTML取得に成功。DNS名は上記ClusterIPへ解決され、EndpointSliceはサーバーPodを指している。
+- 両ノードReady、worker-1の役割表示 `worker` を確認。T-068の完了条件を満たしたため完了とした。コマンド・説明・結果を [構築手順の5.1](docs/Tips/kubeadm-k8s-deploy.md#51-pod間通信servicednsを検証する) に追記。
+- 検証対象はworker-1からcp-1への接続。逆方向の新規接続・外部公開・負荷・障害時動作は未検証。検証用Namespace `net-check` の削除はユーザーの次の作業で、未実施・未確認。
+
+### T-067：Worker参加レビュー（完了・2026-12-06）
+
+- ユーザーによるWorker参加後、Codexが読み取り確認。cp-1・worker-1とも `Ready`、Kubernetes `v1.37.3`、内部IPはそれぞれ `192.168.122.10`・`192.168.122.11`。
+- Pod CIDRはcp-1が `10.244.0.0/24`、worker-1が `10.244.1.0/24`。Flannel DaemonSetは希望2・Ready2、両ノードのFlannel・kube-proxyとその他システムPodはすべてReady・Running、再起動0回。
+- 初期化・Worker参加の完了条件を満たしたためT-067を完了とした。次はアプリPodの起動とノード間Pod通信・DNS・Service経由通信の検証。これらは未検証であり、Readyのみで通信成功とは判定していない。
+- Codexは参加コマンドを代行せず、トークン・秘密鍵の取得や表示も行っていない。
+
+### T-067：cp-1初期化・Flannel導入レビュー（2026-12-06）
+
+- ユーザーの作業完了報告後、Codexがcp-1をSSHで読み取り確認。cp-1は `Ready`、Control Plane・kube-proxy・CoreDNS・FlannelのPodはすべて `Running`、各コンテナはReadyで再起動回数0。
+- kubeadm設定のPod CIDR `10.244.0.0/20`・Service CIDR `10.96.0.0/22`、cp-1のPod CIDR `10.244.0.0/24` を確認。Flannel設定も `10.244.0.0/20`・VXLANで一致し、イメージは `v0.28.11`、DaemonSetは希望1・Ready1。
+- 現在登録されているノードはcp-1のみ。次はWorker参加。ノード間Pod通信・DNS問い合わせ・Service経由通信は未検証。T-067は進行中。
+- 初回のserver dry-runは、Namespaceが保存されず後続リソースの検証がNotFoundになった。Namespaceを先に作成してから検証・適用する手順を案内した。Codexはクラスタを変更していない。
+
+### T-067：ネットワーク設計（2026-12-06）
+
+- ユーザー決定により、Pod CIDRは `10.244.0.0/20`、Service CIDRは `10.96.0.0/22` を採用。[構築手順のネットワーク方針](docs/Tips/kubeadm-k8s-deploy.md#kubernetes用のネットワーク) に範囲・選定理由・ノード単位の割り当ての前提を記録した。
+- ホスト・両VMの現在のIPv4経路と照合し、確認済みの自宅LAN・VM用・Docker用およびPod用とService用の相互重複がないことを確認。未接続のVPN等の範囲は未確認。
+- ユーザーの構築完了優先の方針に基づき、CNIはFlannel（VXLAN方式、kube-proxy併用）を採用。導入バージョンと対応条件・VMの前提確認は次の作業。クラスタへの設定・初期化は未実施。
+
+### T-066：ノード前提準備（完了・2026-12-06）
+
+- 両VMの保存済みBash履歴を基に、Kubernetesツールの導入・更新固定・確認手順を [構築手順の3.3](docs/Tips/kubeadm-k8s-deploy.md#33-kubernetesツール導入更新固定各vmで手作業) に記録。入力ミス・重複を除き、共通手順に整理した。
+- ユーザーの追加作業完了報告を受け、CodexがWorker-1をSSHで読み取り検証。kubeadm・kubelet・kubectlはすべて `v1.37.3`、パッケージは `1.37.3-1.1`、3パッケージとも `apt-mark hold` 済み。先に確認済みのCP-1と同じバージョンに揃った。
+- Worker-1はcontainerdの `active`・`enabled`、CRI関連プラグイン `ok`、設定ダンプの `SystemdCgroup = true` を維持。swapなし、`overlay`・`br_netfilter` 読み込み、sysctlの3項目が1であることも再確認した。
+- 両VMでOS設定・containerd・Kubernetesツールの導入結果を確認でき、構成を本書と手順書に記録したため、T-066を完了に更新。以下の途中経過に記載されたWorker-1未導入・未確認の残件は解消した。
+- クラスタ初期化・CNI導入・Worker参加・Pod起動は後続作業。kubeletによるPod実行やCRI API呼び出しは未検証。CodexはVM設定やサービスを変更していない。
+
+### T-066：Worker-1起動後の再確認（2026-12-06）
+
+- ユーザーによるWorker-1起動後、CodexがSSHで読み取り検証。公式v1.37 aptリポジトリは登録済みで、kubeadm・kubelet・kubectlの導入候補は `1.37.3-1.1`。ただし `dpkg-query` では3パッケージとも該当なし、`apt-cache policy` のInstalledも `(none)`、各コマンドも見つからず、現時点で未導入と確認した。
+- containerdの `active`・`enabled`、CRI関連プラグイン `ok`、設定ダンプの `SystemdCgroup = true` を維持。swapなし、必要モジュール読み込み、sysctlの3項目が1であることも確認。
+- 次はWorker-1で3パッケージをCP-1と同じバージョンで導入・更新固定し、結果を確認する。T-066は進行中を継続。CodexはVMの状態・設定を変更していない。
+
+### T-066：Kubernetesツール導入レビュー（2026-12-06）
+
+- ユーザーの完了報告を受け、CodexがCP-1を読み取り検証。kubeadm・kubelet・kubectlはすべて `v1.37.3`、aptパッケージは `1.37.3-1.1`。公式のv1.37 aptリポジトリと、3パッケージの `apt-mark hold` を確認した。
+- CP-1はcontainerdの `active`・`enabled`、CRI関連プラグイン `ok`、設定ダンプの `SystemdCgroup = true` を維持。swapなし、`overlay`・`br_netfilter` の読み込み、sysctlの3項目が1であることも確認。
+- kubeletは `enabled`・`inactive (dead)`。クラスタ初期化前で、今回のツール導入の完了条件に起動成功は含めていない。
+- Worker-1は `virsh` で `shut off`、`192.168.122.11` へのSSHは到達不可。今回のツール導入結果は未確認で、未実施とは断定しない。ユーザーによるVM起動後の確認が必要なため、T-066は進行中を継続。
+- CodexはVM起動・設定変更・サービス操作・クラスタ初期化を行っていない。
+
+### T-066：CP-1のcontainerd設定（2026-12-06確認）
+
+- ユーザーの導入完了報告を受け、CodexがCP-1（`192.168.122.10`）を読み取り検証。containerdパッケージは `2.2.1-0ubuntu1~24.04.4`、サービスは `active`・`enabled`、`ExecMainStatus=0`、Client / Serverはともに `2.2.1`。
+- CRIの `images`・`runtime`・`grpc.v1 cri` はすべて `ok`。設定ダンプは `version = 3`、`disabled_plugins = []`、`SystemdCgroup = true`。
+- 設定ファイルは13:28 JST更新、その後13:29 JSTにVMが起動。journalで前回・今回のboot IDの相違を確認し、予約IPへSSH接続できた。再起動前のboot IDをユーザーが比較記録したかは未確認。
+- VM内の保存済みBash履歴に、接続先確認・containerd導入・既定設定生成・SystemdCgroup設定操作・サービス再起動・自動起動設定・VM再起動のコマンドがあることを抽出確認。履歴だけで成功とは判定せず、現在の状態と照合した。
+- 起動ログにCNI設定なしのエラーあり。CRI API呼び出し・コンテナやPodの起動は未検証。両VMのcontainerd作業は確認済みだが、Kubernetesツール導入が残っているためT-066全体は進行中。CodexはVMの設定変更・サービス再起動・VM再起動を行っていない。
+
+### T-066：Worker-1のcontainerd設定（2026-12-05確認）
+
+- ユーザーのVM内Bash履歴とapt履歴から、Ubuntuのcontainerd導入、既定設定生成、`SystemdCgroup = true`、サービス再起動・自動起動有効化、VM再起動の流れを確認し、手作業の手順へ整理した。
+- Codexが読み取り検証し、設定更新後のVM再起動、予約IPへのSSH接続、containerdの `active`・`enabled`、Client / Server `2.2.1`、CRI関連プラグイン `ok`、設定ダンプの `SystemdCgroup = true` を確認した。VMの設定変更は行っていない。
+- CNI設定は未導入で起動ログにエラーあり。CRI API呼び出し・コンテナやPodの起動は未検証。CP-1のcontainerdとKubernetesツール導入の確認は残件。
 
 | 段階 | 作業の目的 | 何をするか | 今の状態 | 完了条件 |
 |---|---|---|---|---|

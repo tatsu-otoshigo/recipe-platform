@@ -4,13 +4,36 @@
   hosts: kubernetes_nodes
   become: true
   tasks:
+    # 対話操作の設定だけを --tags shell で適用できるようにする。
+    - name: Configure kubectl aliases and Bash completion
+      tags: shell
+      block:
+        - name: Install Bash completion support
+          ansible.builtin.apt:
+            name: bash-completion
+            state: present
+
+        - name: Find SSH user home directory
+          ansible.builtin.getent:
+            database: passwd
+            key: '{{ ansible_user }}'
+
+        # 既存の設定を保ち、管理ブロックだけを更新する。
+        - name: Configure SSH user Bash settings
+          ansible.builtin.blockinfile:
+            path: '{{ ansible_facts.getent_passwd[ansible_user][4] }}/.bashrc'
+            marker: '# {mark} recipe-platform kubectl shell'
+            backup: true
+            validate: /bin/bash -n %s
+            block: "{{ lookup('file', 'files/kubectl-shell.bash') }}"
+
     # 対象がUbuntu 24.04であることを確認する
     - name: Verify Ubuntu 24.04
       ansible.builtin.assert:
         that:
           - ansible_facts['distribution'] == 'Ubuntu'
           - ansible_facts['distribution_version'] == '24.04'
-        fail_msg: このPlaybookはローカルVMのUbuntu 24.04を対象としています。
+        fail_msg: This playbook supports Ubuntu 24.04 nodes.
 
     # 使用中のswapを確認する
     - name: Check active swap
@@ -55,6 +78,7 @@
       loop:
         - overlay
         - br_netfilter
+        - vxlan
 
     # 起動時の通信設定を保存する
     - name: Persist sysctl configuration

@@ -1,12 +1,14 @@
 # ローカルKubernetes環境・kubeadm構築手順
 
-更新日：2026-12-01
+更新日：2026-12-06
 
 ## 目次
 
 - [目的と現在の状態](#目的と現在の状態)
 - [ホストの情報](#ホストの情報)
 - [VM構成](#vm構成)
+- [再構築用のOS・パッケージ・バージョン一覧](#再構築用のosパッケージバージョン一覧)
+- [Ansibleによる再構築](#ansibleによる再構築)
 - [ネットワーク方針](#ネットワーク方針)
   - [確認済みのサブネット一覧](#確認済みのサブネット一覧)
   - [自宅ネットワークとVMの構成図](#自宅ネットワークとvmの構成図)
@@ -24,8 +26,14 @@
     - [2.5 適用と接続確認](#25-適用と接続確認)
   - [3 ノード前提準備](#3-ノード前提準備)
     - [3.1 OS設定（両VMで実行）](#31-os設定両vmで実行)
+    - [3.2 containerd導入・設定（各VMで手作業）](#32-containerd導入設定各vmで手作業)
+    - [3.3 Kubernetesツール導入・更新固定（各VMで手作業）](#33-kubernetesツール導入更新固定各vmで手作業)
   - [4 Control Plane初期化](#4-control-plane初期化)
+    - [4.1 cp-1を初期化する](#41-cp-1を初期化する)
+    - [4.2 cp-1の一般ユーザーでkubectlを設定する](#42-cp-1の一般ユーザーでkubectlを設定する)
+    - [4.3 Flannelを導入する](#43-flannelを導入する)
   - [5 Worker参加](#5-worker参加)
+    - [5.1 Pod間通信・Service・DNSを検証する](#51-pod間通信servicednsを検証する)
   - [6〜7 イメージの準備とデプロイ](#67-イメージの準備とデプロイ)
   - [8 外部からの確認](#8-外部からの確認)
 - [対象外 (後続タスク)](#対象外-後続タスク)
@@ -37,7 +45,7 @@
 
 開発PC上のVMにkubeadmでControl Plane 1台・Worker 1台のKubernetesクラスタを構築し、`apps/web`（Next.js）のコンテナをデプロイする。ホストのブラウザからトップページを表示することをゴールとする。後からWorkerを追加し、ノード参加やPodの分散配置も検証する。
 
-本書にホスト・VM・ネットワークの環境情報と再構築手順をまとめる。基本方針は [概要設計](../overview.md) に従い、VM・ネットワーク定義は [infra/libvirt](../../infra/libvirt/README.md) で管理する。2026-11-29のユーザー操作ログで、Ubuntu cloud imageのチェックサム一致と、2台分の仮想ディスクの30GiBへの拡張・所有者・権限設定を確認した。VM起動・クラスタ構築は未確認。前提準備とクラスタ構築はWBSのT-066〜T-068に対応する。
+本書にホスト・VM・ネットワークの環境情報と再構築手順をまとめる。基本方針は [概要設計](../overview.md) に従い、VM・ネットワーク定義は [infra/libvirt](../../infra/libvirt/README.md) で管理する。2026-11-29のユーザー操作ログで、Ubuntu cloud imageのチェックサム一致と、2台分の仮想ディスクの30GiBへの拡張・所有者・権限設定を確認した。2026-12-06に手作業でのクラスタ構築とPod間・Service・DNS通信を確認済み。前提準備とクラスタ構築はWBSのT-066〜T-068に対応する。Ansibleによる新規VMからの構築は未検証。
 
 ## ホストの情報
 
@@ -69,11 +77,89 @@ Codexの実行環境からは `/dev/kvm` が見えなかった。実行環境の
 
 接続先は既存のlibvirt `default`。各VMのMACアドレスに対するDHCP予約でIPを維持する定義を作成済みで、適用は未実施。2026-11-29に `qemu:///system` の既存VM・DHCP予約・リースが空であることを確認した。
 
-合計は4 vCPU・8GiB・60GiB。ホストにメモリ約22GiBを残す割り当てだが、ホストOSや開発ツールもその領域を使う。各ソフトウェアの詳細バージョンは未確定。
+合計は4 vCPU・8GiB・60GiB。ホストにメモリ約22GiBを残す割り当てだが、ホストOSや開発ツールもその領域を使う。ソフトウェアの確認済みバージョンは次の一覧を参照する。
 
 ログインは一般ユーザーのSSH鍵認証とし、パスワードなしsudoを許可する。OSホスト名はKubernetes用に小文字とする。
 
 アプリはポート3000を使用し、Kubernetesマニフェストは `platform/kubernetes/base/` と `overlays/local/` に配置する方針。
+
+## 再構築用のOS・パッケージ・バージョン一覧
+
+2026-12-06に実環境を読み取り確認した値。OSに入っている全パッケージの一覧ではなく、今回のクラスタ構築に関係する主要な構成要素を示す。IaCの固定値の正本は [環境別変数](../../infra/ansible/inventories/local/group_vars/kubernetes_nodes.yml)。秘密情報の実値は記載しない。
+
+| 対象 | 確認したバージョン・設定 | IaCでの扱い |
+|---|---|---|
+| ノードOS | Ubuntu 24.04.5 LTS、amd64（両VM） | Ubuntu 24.04 amd64を前提として検査。OS導入は既存libvirt/cloud-init手順を利用 |
+| カーネル | `6.8.0-151-generic`（両VM） | 参照値。Ansibleでは更新・固定しない |
+| containerd | パッケージ `2.2.1-0ubuntu1~24.04.4`（両VM） | バージョン指定・hold、設定形式v3、CRI有効、SystemdCgroup=true |
+| runc | パッケージ `1.3.4-0ubuntu1~24.04.1`（両VM） | バージョン指定・hold |
+| kubeadm | `v1.37.3`、パッケージ `1.37.3-1.1`（両VM） | バージョン指定・hold |
+| kubelet | `v1.37.3`、パッケージ `1.37.3-1.1`（両VM） | バージョン指定・hold、systemd cgroup |
+| kubectl | `v1.37.3`、パッケージ `1.37.3-1.1`（両VM） | バージョン指定・hold |
+| kubernetes-cni | パッケージ `1.9.1-1.1`（両VM） | 基本CNIバイナリをバージョン指定・hold |
+| Flannel | `v0.28.11` | 公式マニフェストをGit管理、SHA-256確認、VXLAN |
+| Flannel CNI plugin | `v1.10.0-flannel1` | 固定したFlannelマニフェスト内のイメージ指定を使用 |
+| kubeadm設定API | `kubeadm.k8s.io/v1beta4` | InitConfiguration・ClusterConfiguration・JoinConfiguration |
+| Ansible実行環境 | ansible-core `2.16.3`（ホスト） | 構文・チェックモード検証に使用。追加コレクション不要 |
+
+補助パッケージの参照値（cp-1で確認）：
+
+| パッケージ | バージョン | IaCでの扱い |
+|---|---|---|
+| ca-certificates | `20261130ubuntu0.24.04.1` | 未導入なら導入。バージョン固定しない |
+| curl | `8.5.0-2ubuntu10.16` | 未導入なら導入。バージョン固定しない |
+| gpg | `2.4.4-2ubuntu17.6` | 未導入なら導入。手作業手順でも利用。バージョン固定しない |
+| openssl | `3.0.13-0ubuntu3.18` | 未導入なら導入。CA公開鍵ハッシュ算出に使用。バージョン固定しない |
+| iptables | `1.8.10-3ubuntu2` | 未導入なら導入。バージョン固定しない |
+
+Kubernetesイメージの参照値：
+
+| 用途 | イメージ |
+|---|---|
+| API Server | `registry.k8s.io/kube-apiserver:v1.37.3` |
+| Controller Manager | `registry.k8s.io/kube-controller-manager:v1.37.3` |
+| Scheduler | `registry.k8s.io/kube-scheduler:v1.37.3` |
+| kube-proxy | `registry.k8s.io/kube-proxy:v1.37.3` |
+| CoreDNS | `registry.k8s.io/coredns/coredns:v1.14.6` |
+| etcd | `registry.k8s.io/etcd:3.7.0-0` |
+| containerdのPod sandbox設定 | `registry.k8s.io/pause:3.10.1` |
+| kubeadmの期待するsandboxイメージ | `registry.k8s.io/pause:3.10.2` |
+| 通信検証用 | `nginx:1.28`、`busybox:1.37` |
+
+containerdのsandbox設定は今回の実環境に合わせて `3.10.1` を再現する。kubeadmの期待値 `3.10.2` とは異なり、初期化時に警告対象となり得る。変更する場合は環境別変数 `sandbox_image` を変更して別途検証する。検証用イメージはマイナータグであり、同一内容まで保証する場合はdigest固定が必要。
+
+OSの `current` イメージやAPTリポジトリは更新される。OSを同一内容で再現するには、検証済みcloud imageと対応するSHA256SUMSをリポジトリ外に保管する。主要パッケージも取得元から削除される可能性があるため、固定バージョンの存在だけで将来の再現性を保証しない。OS全体・補助パッケージまで同一バイト列を再現することは今回の対象外。
+
+## Ansibleによる再構築
+
+目的は、SSH接続可能なUbuntu VMから同じ構成のクラスタを新規構築すること。VM作成は既存の [libvirt定義](../../infra/libvirt/README.md) と本書の「2 VM作成」を再利用し、既存の [OS設定Playbook](../../infra/ansible/playbooks/os-setup.yml) を拡張した。バックアップ・レストアは別途設計する。
+
+- 構築入口：[site.yml](../../infra/ansible/playbooks/site.yml)。事前確認→OS設定→runtime・パッケージ→初期化・Flannel→Worker参加・Ready確認。
+- 通信検証：[verify.yml](../../infra/ansible/playbooks/verify.yml)。cp-1と最初のWorkerへ検証Podを置き、Pod IP・Service IP・DNS名でHTTP取得を確認する。
+- 別環境では `inventories/local/` をコピーし、ホスト名・IP・SSH接続先・CIDRを変更する。共通Playbookをコピーしない。詳細な前提・制約・実行方法は [Ansible README](../../infra/ansible/README.md#クラスタ全体の再構築) を参照。
+- Worker参加用トークンはコード・inventoryへ記載しない。実行時に有効期限10分で発行し、JoinConfigurationをstdinで渡して、成功・失敗にかかわらず削除を試みる。Ansibleの該当タスクは `no_log` でログ出力を抑制する。
+- kubeconfig・秘密鍵はホストへ回収せず、Gitにも含めない。
+
+**実行場所：ホストのリポジトリルート。** まず対象と差分を確認する。
+
+```bash
+ansible-inventory -i infra/ansible/inventories/local/hosts.yml --graph
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/site.yml --syntax-check
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/verify.yml --syntax-check
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/preflight.yml --check
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/site.yml --check --diff
+```
+
+対象と差分を確認し、環境変更の承認を得た後に適用する。初期導入であり、既存クラスタのアップグレード・自動resetは行わない。
+
+```bash
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/site.yml --diff
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/verify.yml
+```
+
+完了条件は、新規VMで両ノードReady、Flannel・CoreDNSのrollout成功、3経路でHTTP取得とDNS解決が成功し、構築Playbook再実行時に不要な変更がないこと。
+
+2026-12-06時点ではコード作成・構文検証・既存VMでのチェックモードまで実施済み。kubeadmのinit・ダミートークンを使うjoin設定は `kubeadm config validate` に成功した。containerdの最小設定も実効値が現環境と一致することを確認した。Flannelと検証用Pod・Serviceはserver dry-runに成功し、Flannelは既存状態と `unchanged` だった。重複CIDR指定時には変更前に停止することも確認した。新規VMへの実適用・自動参加・通信検証Playbookの実適用・再適用の冪等性は未検証。既存クラスタは変更していない。
 
 ## ネットワーク方針
 
@@ -173,12 +259,31 @@ VM同士は仮想ブリッジ経由で通信する。外部への通信はホス
 
 ### Kubernetes用のネットワーク
 
-| 用途 | CIDR候補 | 状態 |
-|---|---|---|
-| Pod | `10.244.0.0/16` | flannelを使う場合の候補。CNIは未確定 |
-| Service | `10.96.0.0/12` | kubeadm既定値を使う候補 |
+2026-12-06に、今回の小規模な学習用クラスタに合わせて次のIPv4 CIDRを採用することを決定した。クラスタへの設定は未実施。CNIは構築完了を優先し、Flannel（VXLAN方式）を採用する。
 
-Pod用・Service用CIDRはlibvirtのXMLには設定せず、Kubernetes初期化・CNI設定時に確定する。VMネットワーク・自宅LAN・Docker・VPN等の既存経路と重複させない。クラスタ構築後は変更しにくいため、初期化前に確認する。
+| 用途 | 確定CIDR | アドレス範囲 | 選定理由 |
+|---|---|---|---|
+| Pod | `10.244.0.0/20` | `10.244.0.0`〜`10.244.15.255`（4,096アドレス） | 現在の2ノードに加え、ノード追加の余裕を持たせる |
+| Service | `10.96.0.0/22` | `10.96.0.0`〜`10.96.3.255`（1,024アドレス） | 今回のアプリ・学習用途に余裕を確保し、kubeadm既定の `/12` より範囲を絞る |
+
+Pod用はPodに割り当てるIPの範囲、Service用はServiceのClusterIPに割り当てる範囲とする。アドレス総数は、実際に起動できるPod数や作成できるService数を表すものではない。
+
+ノードごとにPod用の `/24` を割り当てる方式では、`10.244.0.0/20` から `10.244.0.0/24`〜`10.244.15.0/24` の16ブロックを切り出せる。Control Planeを含めて16ノード分となる。割り当て方式・ノード単位のサイズはCNI選定時に確認する。
+
+2026-12-06にホスト・cp-1・worker-1のIPv4経路を読み取り確認した。上記CIDR同士、および確認済みの自宅LAN `192.168.0.0/24`、VM用 `192.168.122.0/24`、Docker用 `172.17.0.0/16` との重複はない。未接続のVPN等の範囲は未確認のため、利用予定がある場合は初期化前に追加確認する。
+
+Pod用・Service用CIDRはlibvirtのXMLには設定せず、Kubernetes初期化時に指定し、Pod用は選んだCNIの設定とも整合させる。クラスタ構築後は変更しにくいため、初期化前に設定値を確認する。
+
+#### CNIの選定
+
+- 構築の完了を優先し、Pod間通信を主目的とするFlannelを採用する。通信方式はVXLAN、Serviceの通信処理にはkube-proxyを使用する。
+- 導入前にリリースの対応条件と両VMの前提（CNIプラグイン、カーネルモジュール、ノード間のVXLAN通信）を確認し、使用バージョンを固定する。バージョンは未選定。
+- Flannelのネットワーク設定も、確定したPod CIDR `10.244.0.0/20` に合わせる。公式マニフェストの既定値をそのまま適用しない。
+- Flannel単体ではNetworkPolicyによる通信制御は提供しない。今回はクラスタ構築とアプリの稼働を優先し、通信制御は後続で検討する。
+- Datadog・New Relic等による監視は、クラスタ構築後に別途選定する。Ciliumの採用を前提としない。
+
+参考：[Flannel公式](https://github.com/flannel-io/flannel)。
+
 
 ## 全体の流れ
 
@@ -555,14 +660,14 @@ virsh -c qemu:///system reboot CP-1
 ### 3 ノード前提準備
 
 - 今回はswapを使わない方針とし、現在の状態と起動時の設定を確認する。
-- 両ノードのOS設定は [Ansible](../../infra/ansible/README.md) で管理する。以後のOS設定の適用・確認は同READMEを入口とする。
+- 学習のため、当面は各VMで手作業を行い、この節に手順を記録する。OS設定は [Ansible](../../infra/ansible/README.md) も用意済みだが、containerdの導入・設定はまだAnsible化していない。
 - kubeadm / kubelet / kubectlは公式のaptリポジトリから導入し、意図しない自動更新を防ぐためバージョンを固定 (`apt-mark hold`) する。
 
 #### 3.1 OS設定（両VMで実行）
 
 以下はCP-1・Worker-1の**それぞれにSSH接続し、各VM内で実行する**。共通のコマンドは1回だけ記載する。ホストOSの設定は変更しない。
 
-この節のコマンドは初回に手動設定した内容の記録。以後は [OS設定用Playbook](../../infra/ansible/playbooks/os-setup.yml) と [実行手順](../../infra/ansible/README.md) を使う。Ansibleの対象はswap・カーネルモジュール・sysctlのみで、再起動は別途実施する。
+この節のコマンドは初回に手動設定した内容の記録。自動化する場合は [OS設定用Playbook](../../infra/ansible/playbooks/os-setup.yml) と [実行手順](../../infra/ansible/README.md) を参照する。Ansibleの対象はswap・カーネルモジュール・sysctlのみで、再起動は別途実施する。
 
 **swapの確認と無効化**
 
@@ -655,16 +760,449 @@ systemctl status systemd-sysctl --no-pager
 - ホストの保存済み `~/.bash_history` は当初00:17 JST更新だったが、ユーザーの履歴保存後、22:31 JST更新のファイルで両VMの起動・SSH接続とCP-1への再起動要求を追加確認した。操作時間帯の21:45〜22:15はユーザー申告であり、個々のコマンドの日時は履歴から確定できない。`logs/user-shell/` に今回分の記録はない。
 - ユーザー依頼によりCodexがOS設定のみをAnsible化。ansible-core 2.16.3で構文チェック成功、両VMの `--check --diff` は `changed=0 unreachable=0 failed=0`。実適用・再適用と未設定VMからの構築は未検証。VMの設定変更や再起動は実行していない。
 
+**kubectlのエイリアス・Bash補完（2026-12-06追加）**
+
+目的は、対話操作で入力を短縮し、kubectlのサブコマンド・引数をTabで補完すること。ホスト上のリポジトリルートから次を実行する。`--tags shell` により、swap・sysctl・クラスタには変更を加えず、bash-completionとSSHユーザーの `.bashrc` だけを管理する。
+
+```bash
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --syntax-check
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --check --diff
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --diff
+# 再適用でchanged=0・failed=0を確認する。
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell
+```
+
+対象VMへ新しくSSH接続するか、既存のBashで次を実行する。
+
+```bash
+source ~/.bashrc
+alias k kgn kgpa kctx
+complete -p kubectl k
+```
+
+4つのエイリアスが表示され、kubectlとkに `__start_kubectl` の補完が登録されることを確認する。`k ge` と入力してTabを押すと `get` に補完される。Pod名等の動的な候補取得には、別途そのユーザーのkubeconfigとAPIアクセス権限が必要。補完設定のために管理用kubeconfigをWorkerへ配布しない。
+
+Codexがホスト・cp-1・worker-1の `tkmt` ユーザーへ反映し、対話Bashの定義と補完候補を確認済み。両VMの再適用は `ok=4 changed=0 unreachable=0 failed=0`。設定内容の正本は [kubectl-shell.bash](../../infra/ansible/playbooks/files/kubectl-shell.bash)。ホストには同じ内容を `.bashrc` の管理ブロックへ反映した。
+
+#### 3.2 containerd導入・設定（各VMで手作業）
+
+目的は、Kubernetesがコンテナの起動・停止を依頼するランタイムを用意すること。導入前の確認、パッケージ導入、設定、サービス起動、再起動後の確認の順に進める。
+
+Worker-1の保存済みBash履歴を基に、入力ミス・重複を除いて整理した。以下は**対象VMへSSH接続して、VM内で実行する**。2026-12-05時点で確認済みなのはWorker-1のみ。設定済みVMで既定設定の生成を繰り返すと変更内容が消えるため、再確認だけなら末尾の確認コマンドを使う。
+
+**接続先・導入前の状態確認**
+
+```bash
+hostname
+command -v containerd
+systemctl is-active containerd
+apt-cache policy containerd
+ls -l /etc/containerd/ 2>&1
+```
+
+`hostname` が対象VM名であることを確認する。未導入なら実行ファイルや設定ディレクトリがなく、サービスが見つからない場合がある。既に導入されている場合は、バージョンと設定内容を先に確認する。
+
+**Ubuntuのaptパッケージを導入する**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y containerd
+containerd --version
+systemctl is-active containerd
+```
+
+Worker-1ではUbuntuの `noble-updates/main` から `containerd 2.2.1-0ubuntu1~24.04.4` と依存パッケージ `runc 1.3.4-0ubuntu1~24.04.1` が導入された。これは実績値であり、このコマンドが将来も同じバージョンを導入するとは限らない。
+
+**既存設定の退避と既定設定の生成（初回設定時）**
+
+```bash
+if [ -f /etc/containerd/config.toml ]; then
+  sudo cp -a /etc/containerd/config.toml "/etc/containerd/config.toml.bak-$(date +%Y%m%d%H%M%S)"
+fi
+sudo mkdir -p /etc/containerd
+containerd config default | sudo tee /etc/containerd/config.toml > /dev/null
+```
+
+バックアップは、履歴の日付のみの名前を秒まで含む名前へ補正した。実施済みバックアップの存在は今回確認できていない。履歴の `[ -f ... ] &` はバックグラウンド実行であり、直後の `echo $?` ではファイルの有無を判定できない。条件に応じてコピーするには上の `if`、または `[ -f ... ] && sudo cp ...` を使う。
+
+**systemdによるcgroup管理を有効にする**
+
+```bash
+grep -n 'SystemdCgroup' /etc/containerd/config.toml
+sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+grep -n 'SystemdCgroup' /etc/containerd/config.toml
+```
+
+最後の表示が `SystemdCgroup = true` であることを確認する。`sed` は置換対象がなくても成功終了するため、実行後の表示で判断する。この設定はコンテナのCPU・メモリなどの管理をsystemdに合わせるためのもの。後で導入するkubelet側も整合させる。
+
+Worker-1はcontainerd 2.xで、生成された設定は `version = 3`。対象の設定は `[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]` 内にある。別バージョンでは設定構造が異なることがあるため、既存設定を確認してから変更する。
+
+**サービスへの反映・自動起動設定**
+
+```bash
+sudo systemctl restart containerd
+sudo systemctl enable containerd
+systemctl is-active containerd
+systemctl is-enabled containerd
+sudo ctr version
+```
+
+期待する結果は順に `active`、`enabled`、`Client` と `Server` 両方のバージョン表示。設定反映のための再起動はcontainerdサービスが対象で、VMの再起動は次の永続性確認として行う。
+
+**VM再起動後の確認**
+
+```bash
+cat /proc/sys/kernel/random/boot_id
+sudo reboot
+```
+
+同じ予約IPへSSHで再接続し、以下を確認する。
+
+```bash
+hostname
+cat /proc/sys/kernel/random/boot_id
+systemctl is-active containerd
+systemctl is-enabled containerd
+sudo ctr version
+sudo ctr plugins ls | grep -E 'TYPE|cri'
+sudo containerd config dump | grep -E 'version =|disabled_plugins|SystemdCgroup'
+sudo journalctl -u containerd -b --no-pager -n 30
+```
+
+完了条件は、boot IDが変わり、予約IPへ再接続でき、containerdが `active`・`enabled`、Client / Serverのバージョンが表示され、CRI関連プラグインが `ok`、実効設定の `SystemdCgroup = true` が確認できること。プラグインと実効設定の確認は、今回Codexが追加で行った読み取り検証を手順へ補ったもの。
+
+**2026-12-05の確認結果（Worker-1のみ）**
+
+- ユーザー操作は `/home/tkmt/.bash_history`、導入結果はapt履歴、現在の設定・稼働はCodexの読み取り検証で確認。Bash履歴にはコマンドの日時・出力・終了コードがないため、履歴だけで各操作の成功は判定していない。
+- apt履歴では2026-12-03 14:27 UTC（23:27 JST）にユーザー `tkmt` がcontainerdを導入。設定ファイルの最終更新は12月5日01:00 JST、現在のVM起動は同01:02 JSTで、設定保存後の再起動を確認した。今回の作業では再起動前のboot ID比較記録はない。
+- 再起動後も `192.168.122.11` へSSH接続でき、containerdは `active`・`enabled`、`ExecMainStatus=0`。Client / Serverはともに `2.2.1`。
+- CRIの `images`・`runtime`・`grpc.v1 cri` はすべて `ok`。設定ダンプは `version = 3`、`disabled_plugins = []`、`SystemdCgroup = true`。
+- 起動ログには `/etc/cni/net.d` のネットワーク設定がない旨のエラーがある。CNIは後続のクラスタ構築段階で導入するため、現時点ではPodネットワークの利用まで確認したことにはならない。`crictl` によるCRI API呼び出し、コンテナ・Podの起動は未検証。
+- CP-1のcontainerd設定は今回未確認。Kubernetesツール導入も残っているため、T-066全体は進行中。CodexはVMの設定変更・サービス再起動・VM再起動を行っていない。
+
+#### 3.3 Kubernetesツール導入・更新固定（各VMで手作業）
+
+目的は、クラスタ構築・ノードでのPod管理・API操作に使うツールを揃えること。
+
+| ツール | 役割 |
+|---|---|
+| kubeadm | クラスタの初期化・ノード参加を行う |
+| kubelet | 各ノードでPodの実行を管理し、containerdへ依頼する |
+| kubectl | Kubernetes APIへ操作・確認を依頼する |
+
+以下は**CP-1・Worker-1それぞれにSSH接続し、VM内で実行する**。ホストOSには導入しない。2026-12-06の両VMの保存済みBash履歴を基に、入力ミス・重複を除いて整理した。パッケージ一覧の更新など、再利用に必要な前提操作と説明を補っているため、履歴の逐語的な転記ではない。設定済みVMでリポジトリ登録や導入を繰り返す必要はなく、再確認だけなら末尾の確認コマンドを使う。
+
+**接続先・導入前の状態確認**
+
+```bash
+hostname
+command -v kubeadm kubelet kubectl
+ls -l /etc/apt/sources.list.d/kubernetes.list \
+  /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+```
+
+`hostname` が対象VM名であることを確認する。未導入ならコマンドやファイルが見つからない場合がある。既存のリポジトリ設定・鍵ファイルがある場合は、内容を確認し、変更前に退避する。以下のリポジトリ登録は同名ファイルを上書きする。
+
+**前提パッケージと鍵の保存先を準備する**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gpg
+sudo install -d -m 0755 /etc/apt/keyrings
+```
+
+Worker-1では `apt-transport-https` も指定して導入していた。ここではUbuntu 24.04での共通手順として上記に整理する。
+
+**公式署名鍵とv1.37系のaptリポジトリを登録する**
+
+```bash
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+sudo chmod 644 /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.37/deb/ /' \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+```
+
+署名鍵はaptによるパッケージの署名検証に使う。`signed-by` で、このリポジトリに使う鍵を指定する。Worker-1の履歴では `gpg --dearmor --yes` を使った重複実行があったが、共通手順は初回登録用に整理し、確認なしの鍵上書きは含めていない。
+
+**候補バージョンを確認し、両VMへ同じバージョンを導入する**
+
+```bash
+sudo apt-get update
+apt-cache policy kubeadm kubelet kubectl
+```
+
+2026-12-06の確認時点で、両VMの導入バージョンは `1.37.3-1.1`。CP-1では変数、Worker-1ではバージョンの直接指定を使用していた。以下は変数に統一した再利用用の手順。将来の再構築では、3パッケージに共通するバージョンが取得可能か確認し、両VMで同じ値を使う。
+
+```bash
+k8s_package_version='1.37.3-1.1'
+sudo apt-get install \
+  kubeadm="$k8s_package_version" \
+  kubelet="$k8s_package_version" \
+  kubectl="$k8s_package_version"
+sudo apt-mark hold kubeadm kubelet kubectl
+```
+
+`hold` は通常のapt更新で意図せずバージョンが変わるのを防ぐ。セキュリティ更新も自動では入らなくなるため、今後は計画したアップグレード作業として更新する。
+
+**導入・更新固定の確認**
+
+```bash
+kubeadm version -o short
+kubelet --version
+kubectl version --client
+dpkg-query -W kubeadm kubelet kubectl
+apt-mark showhold
+```
+
+完了条件は、両VMの3ツールが同じKubernetesバージョンを表示し、`dpkg-query` が指定したパッケージバージョンを表示し、`apt-mark showhold` に3パッケージすべてが表示されること。クラスタ初期化前なので、kubeletの `active` やAPIへの接続成功はこの段階の完了条件に含めない。
+
+**2026-12-06の確認結果**
+
+- ユーザーが両VMに導入し、CodexがSSHで読み取り検証。3ツールは両VMとも `v1.37.3`、パッケージは `1.37.3-1.1`、3パッケージともhold済み。
+- CP-1は変数を使った導入・更新固定・バージョン確認、Worker-1はバージョンを直接指定した導入・更新固定・`dpkg-query` の操作を保存済みBash履歴で確認した。履歴だけで成功とは判定せず、現在の導入状態と照合した。
+- 両VMのcontainerd・OS前提設定も確認し、T-066を完了とした。クラスタ初期化・CNI導入・Worker参加・Pod起動は後続作業。CodexはVMの設定変更やパッケージ導入を代行していない。
+
+参考：[Kubernetes公式のkubeadm導入手順](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/)。
+
 ### 4 Control Plane初期化
 
-- `kubeadm init` のPod CIDRは、選んだCNIの前提に合わせる。Calicoの既定 (`192.168.0.0/16`) は自宅LANと重なるため、使う場合は明示的に変更する。
-- 出力される `kubeadm join` コマンドには有効期限付きのトークンが含まれる。Gitやドキュメントに貼らない。期限が切れたら `kubeadm token create --print-join-command` で再発行する。
-- `/etc/kubernetes/admin.conf` は管理者権限の認証情報。ホストへコピーして使う場合も、Gitに含めない。
+目的は、cp-1でKubernetesの管理機能を起動し、FlannelでPod間通信を利用できる状態にすること。ノード前提準備を終えたVMに対する初回構築手順であり、構築済みクラスタへ `kubeadm init` を再実行しない。
+
+#### 4.1 cp-1を初期化する
+
+**実行場所：cp-1。** `hostname` とIPを確認してから初期化する。
+
+```bash
+hostname
+ip -4 addr show
+
+sudo kubeadm init \
+  --kubernetes-version=v1.37.3 \
+  --apiserver-advertise-address=192.168.122.10 \
+  --pod-network-cidr=10.244.0.0/20 \
+  --service-cidr=10.96.0.0/22 \
+  --cri-socket=unix:///run/containerd/containerd.sock
+```
+
+`Your Kubernetes control-plane has initialized successfully!` が表示されることを確認する。失敗した場合はエラーを確認し、安易に再実行やリセットをしない。
+
+- Pod CIDR・Service CIDRはネットワーク方針と一致させる。今回の環境では、これらを変更する場合は再構築する方針。Kubernetesのバージョンは、構築後に所定のアップグレード手順で更新できる。
+- 出力される `kubeadm join` コマンドはWorker参加に使う。有効期限付きトークンを含むため、Git・ドキュメント・チャットへ貼らない。
+
+#### 4.2 cp-1の一般ユーザーでkubectlを設定する
+
+**実行場所：cp-1の一般ユーザー（tkmt）。ホスト側の設定ではない。** kubectlが接続先と管理者認証情報を参照できるようにする。
+
+初回設定用の手順。既存の `$HOME/.kube/config` がある場合は上書き前に内容・用途を確認し、別ファイルで扱うかバックアップする。
+
+```bash
+mkdir -p "$HOME/.kube"
+sudo cp /etc/kubernetes/admin.conf "$HOME/.kube/config"
+sudo chown "$(id -u):$(id -g)" "$HOME/.kube/config"
+chmod 600 "$HOME/.kube/config"
+
+kubectl config current-context
+kubectl get nodes
+```
+
+この時点ではCNI未導入のため `NotReady` でも想定どおり。`/etc/kubernetes/admin.conf` と `$HOME/.kube/config` は管理者認証情報なのでGitに含めない。ホストからのkubectl操作設定は別途行う。
+
+#### 4.3 Flannelを導入する
+
+**実行場所：cp-1。** 今回確認したリリース `v0.28.11` に固定し、適用するマニフェストを取得する。
+
+```bash
+mkdir -p "$HOME/k8s-setup"
+cd "$HOME/k8s-setup"
+
+curl -fL \
+  https://github.com/flannel-io/flannel/releases/download/v0.28.11/kube-flannel.yml \
+  -o kube-flannel.original.yml
+cp kube-flannel.original.yml kube-flannel.yml
+```
+
+`kube-flannel.yml` をエディタで開き、ConfigMapの `net-conf.json` 内にある `Network` を `10.244.0.0/16` から次の値に変更する。Backendは `vxlan` のままとする。
+
+```json
+"Network": "10.244.0.0/20"
+```
+
+差分が意図したCIDRの変更だけであることを確認する。`diff` の終了コード1は差分があることを表す。
+
+```bash
+diff -u kube-flannel.original.yml kube-flannel.yml
+kubectl config current-context
+```
+
+初回はNamespaceを先に作成する。server dry-runでは、同じファイル内のNamespaceも永続化されず、後続のConfigMap・DaemonSetの検証が `namespaces "kube-flannel" not found` になるため。Namespaceが既に存在する場合は作成を省く。
+
+```bash
+kubectl create namespace kube-flannel
+kubectl apply --dry-run=server -f kube-flannel.yml
+```
+
+検証でエラーがないことを確認して適用する。先に `create` で作ったNamespaceには、初回applyで `last-applied-configuration` の警告が出ることがある。
+
+```bash
+kubectl apply -f kube-flannel.yml
+
+kubectl get nodes
+kubectl get pods -A -o wide
+kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=180s
+```
+
+完了条件は、cp-1が `Ready`、Flannel・CoreDNS・Control PlaneのPodがReadyかつ `Running` になること。
+
+**2026-12-06の確認結果**
+
+- ユーザーによる初期化・Flannel導入後、Codexが読み取り確認。cp-1は `Ready`、Control Plane・kube-proxy・CoreDNS・FlannelのPodはすべてReady・Running。
+- kubeadm設定はPod `10.244.0.0/20`・Service `10.96.0.0/22`、cp-1への割り当ては `10.244.0.0/24`。Flannelは `v0.28.11`、ネットワークは `10.244.0.0/20`、方式はVXLAN。
+- 初回server dry-runでNamespace未作成によるNotFoundが発生したため、上記のNamespace先行作成手順へ修正した。
 
 ### 5 Worker参加
 
-- 参加後、`kubectl get nodes -o wide` で内部IPとバージョンを確認する。
-- 分散配置の確認は、レプリカ数を2以上にしたDeploymentを作り、`kubectl get pods -o wide` でNODE列を見る。
+目的はworker-1をクラスタへ参加させ、両ノードの稼働とPod CIDRの割り当てを確認すること。
+
+**実行場所：worker-1。** `hostname` が `worker-1` であることを確認し、初期化時に表示された参加コマンドを実行する。次は書式例であり、山括弧の部分は実際の値に置き換える。
+
+```bash
+hostname
+sudo kubeadm join 192.168.122.10:6443 \
+  --token <参加用トークン> \
+  --discovery-token-ca-cert-hash sha256:<CA公開鍵のハッシュ>
+```
+
+参加用トークンは初期認証に使い、CAハッシュで接続先クラスタを検証する。参加後のkubeletは取得したクライアント証明書を使う。初期トークンの有効期限は既定24時間で、失効しても参加済みノードには影響しない。
+
+トークンが失効した場合は、**cp-1で**次を実行して新しい参加コマンドを取得する。出力にトークンが含まれるためGit等に記録しない。
+
+```bash
+sudo kubeadm token create --print-join-command
+```
+
+参加後は、**cp-1で**確認する。
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -A -o wide
+kubectl get nodes \
+  -o custom-columns=NAME:.metadata.name,POD-CIDR:.spec.podCIDR
+kubectl -n kube-flannel get daemonset kube-flannel-ds
+```
+
+完了条件：
+
+- cp-1・worker-1が両方 `Ready` で、内部IP・Kubernetesバージョンが想定どおり。
+- Flannelが両ノードでReady・Running、DaemonSetのDESIREDとREADYが2。
+- その他システムPodもReady・Running。
+- 両ノードに `10.244.0.0/20` 内の異なる `/24` が割り当てられている。
+
+任意で、**cp-1から**Workerの役割ラベルを付ける。`ROLES` の表示用の目印で、ノードの権限やスケジューリング動作はこのラベルだけでは変わらない。初期状態の `ROLES: <none>` も参加失敗ではない。
+
+```bash
+kubectl label node worker-1 node-role.kubernetes.io/worker=
+kubectl get nodes
+```
+
+**2026-12-06の参加確認結果**
+
+- ユーザーによるWorker参加後、cp-1・worker-1とも `Ready`、Kubernetes `v1.37.3` であることをCodexが読み取り確認した。
+- Pod CIDRはcp-1が `10.244.0.0/24`、worker-1が `10.244.1.0/24`。Flannel DaemonSetは希望2・Ready2、全システムPodはReady・Running、再起動0回。
+- T-067の初期化・Worker参加は完了。役割ラベルの付与結果、ノード間Pod通信・DNS・Service経由通信は未確認。通信検証は後続で行う。
+
+参考：[kubeadm init](https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init/)、[Flannel](https://github.com/flannel-io/flannel)、[kubeadm join](https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/)。
+
+#### 5.1 Pod間通信・Service・DNSを検証する
+
+目的は、別ノード上のPod間でHTTP通信ができ、ServiceのClusterIPとDNS名でも同じWebページを取得できることを確認すること。**以下はすべてcp-1の一般ユーザーtkmtで実行する。** `kubectl exec` の後のコマンドは、指定したPod内で動く。
+
+**検証用リソースの作成**
+
+検証を分離するNamespaceを作り、Webサーバーをcp-1、クライアントをworker-1へ配置する。初回実行用の手順で、同名のリソースがある場合は既存状態を確認する。
+
+```bash
+kubectl config current-context
+kubectl create namespace net-check
+
+kubectl -n net-check run net-server \
+  --image=nginx:1.28 \
+  --labels=app=net-server \
+  --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"cp-1"},"tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]}}'
+
+kubectl -n net-check run net-client \
+  --image=busybox:1.37 \
+  --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"worker-1"}}}' \
+  --command -- sleep 86400
+
+kubectl -n net-check wait \
+  --for=condition=Ready pod/net-server pod/net-client --timeout=180s
+kubectl -n net-check get pods -o wide
+```
+
+`nodeSelector` で配置先を指定し、サーバーPodだけにControl PlaneのNoSchedule taintを許容する `tolerations` を付ける。ノード全体のtaintは変更しない。両Podが `1/1 Running` で、異なるノードに配置されていることを確認する。クライアントは24時間後に終了するため、検証はそれまでに行う。
+
+**ノード間Pod通信**
+
+サーバーのPod IPを取得し、worker-1上のクライアントPodからアクセスする。
+
+```bash
+server_pod_ip=$(kubectl -n net-check get pod net-server \
+  -o jsonpath='{.status.podIP}')
+kubectl -n net-check exec net-client -- \
+  wget -T 5 -qO- "http://${server_pod_ip}"
+```
+
+**Service経由の通信**
+
+サーバーPodを選択するClusterIP Serviceを作る。EndpointSliceの接続先がサーバーのPod IPであることも確認する。
+
+```bash
+kubectl -n net-check expose pod net-server \
+  --name=net-server --port=80 --target-port=80
+kubectl -n net-check get service net-server
+kubectl -n net-check get endpointslices \
+  -l kubernetes.io/service-name=net-server
+
+server_service_ip=$(kubectl -n net-check get service net-server \
+  -o jsonpath='{.spec.clusterIP}')
+kubectl -n net-check exec net-client -- \
+  wget -T 5 -qO- "http://${server_service_ip}"
+```
+
+**DNS名前解決とDNS名経由の通信**
+
+ServiceのDNS名がClusterIPへ解決され、HTTPでもアクセスできることを確認する。
+
+```bash
+kubectl -n net-check exec net-client -- \
+  nslookup net-server.net-check.svc.cluster.local
+kubectl -n net-check exec net-client -- \
+  wget -T 5 -qO- http://net-server.net-check.svc.cluster.local
+```
+
+完了条件は、Pod IP・Service IP・ServiceのDNS名の3経路で `Welcome to nginx!` を含むHTMLを取得でき、DNSの応答がServiceのClusterIPと一致すること。
+
+**2026-12-06の確認結果**
+
+- ユーザーの完了報告後、Codexが状態参照とHTTP・DNSリクエストで再確認した。リソース作成はユーザー、再確認はCodexによる操作。
+- net-serverはcp-1上の `10.244.0.4`、net-clientはworker-1上の `10.244.1.2`。両Podは `1/1 Running`・再起動0回。両ノードはReady、worker-1の役割ラベル表示も `worker` と確認した。
+- ServiceのClusterIPは `10.96.2.205`、EndpointSliceの接続先は `10.244.0.4:80`。
+- クライアントからPod IP・Service IP・DNS名のすべてでnginxのHTMLを取得できた。DNSサーバーは `10.96.0.10`、ServiceのDNS名は `10.96.2.205` に解決された。
+- T-068の完了条件を満たした。今回検証した方向はworker-1のクライアントからcp-1のサーバーへの通信であり、逆方向からの新規接続や外部公開・負荷・障害時の動作は検証対象外。
+
+**レビュー後の片付け（ユーザーが実行）**
+
+検証記録を残した後、検証専用Namespaceとその中のPod・Serviceを削除する。他用途のリソースがないことを先に確認する。削除は2026-12-06のレビュー時点では未実施・未確認。
+
+```bash
+kubectl -n net-check get pods,services
+kubectl delete namespace net-check
+kubectl get namespace net-check
+```
+
+最後のコマンドで `NotFound` になれば削除完了。
 
 ### 6〜7 イメージの準備とデプロイ
 

@@ -1,0 +1,266 @@
+---
+- name: Bootstrap the single control plane and install Flannel
+  hosts: control_plane
+  become: true
+  tasks:
+    # checkモードで初期化・API変更・トークン生成は行わない。
+    - name: Bootstrap and configure cluster
+      when: not ansible_check_mode
+      block:
+        # 初期化済み・途中状態を判定し、二重初期化を防ぐ。
+        - name: Check existing control plane
+          ansible.builtin.stat:
+            path: /etc/kubernetes/admin.conf
+          register: control_plane_config
+
+        - name: Check partial initialization
+          ansible.builtin.stat:
+            path: /etc/kubernetes/manifests/kube-apiserver.yaml
+          register: apiserver_manifest
+
+        - name: Refuse partial initialization
+          ansible.builtin.assert:
+            that:
+              - control_plane_config.stat.exists or not apiserver_manifest.stat.exists
+            fail_msg: >-
+              Partial control plane initialization detected. Investigate before retrying. Automatic
+              reset is disabled.
+
+        # 新規ノードに機密値を含まない設定を生成し、Control Planeを初期化する。
+        - name: Create configuration directory
+          ansible.builtin.file:
+            path: /etc/kubernetes
+            state: directory
+            mode: '0755'
+
+        - name: Render non-secret kubeadm configuration
+          ansible.builtin.template:
+            src: kubeadm-init.yml.j2
+            dest: /etc/kubernetes/kubeadm-init.yml
+            mode: '0600'
+          when: not control_plane_config.stat.exists
+
+        - name: Initialize Kubernetes once
+          ansible.builtin.command:
+            argv:
+              - kubeadm
+              - init
+              - --config=/etc/kubernetes/kubeadm-init.yml
+              - --skip-token-print
+            creates: /etc/kubernetes/admin.conf
+          # 初期化結果にも認証情報を出力させない。
+          no_log: true
+
+        - name: Wait for API server
+          ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+          register: api_ready
+          changed_when: false
+          retries: 30
+          delay: 5
+          until: api_ready.rc == 0
+
+        # 管理用kubeconfigはControl Plane内に置き、既存設定を上書きしない。
+        - name: Find kubeconfig user home
+          ansible.builtin.getent:
+            database: passwd
+            key: '{{ kubeconfig_user }}'
+          when: kubeconfig_user | length > 0
+
+        - name: Create user kubeconfig directory
+          ansible.builtin.file:
+            path: '{{ ansible_facts.getent_passwd[kubeconfig_user][4] }}/.kube'
+            state: directory
+            owner: '{{ kubeconfig_user }}'
+            mode: '0700'
+          when: kubeconfig_user | length > 0
+
+        - name: Install kubeconfig without overwriting an existing user config
+          ansible.builtin.copy:
+            src: /etc/kubernetes/admin.conf
+            remote_src: true
+            dest: '{{ ansible_facts.getent_passwd[kubeconfig_user][4] }}/.kube/config'
+            owner: '{{ kubeconfig_user }}'
+            mode: '0600'
+            force: false
+          when: kubeconfig_user | length > 0
+          no_log: true
+          diff: false
+
+        # 公式原本を検証し、Pod CIDRだけ環境別の値へ置き換える。
+        - name: Validate vendored Flannel checksum
+          ansible.builtin.assert:
+            that:
+              - >-
+                lookup('file', 'files/kube-flannel-' + flannel_version + '.yml', rstrip=False)
+                | hash('sha256') == flannel_manifest_sha256
+            fail_msg: Flannel manifest checksum mismatch. Verify the source and review the diff.
+
+        - name: Render Flannel network from vendored release
+          ansible.builtin.copy:
+            content: >-
+              {{ lookup('file', 'files/kube-flannel-' + flannel_version + '.yml', rstrip=False)
+                 | replace('10.244.0.0/16', pod_cidr) }}
+            dest: /etc/kubernetes/kube-flannel.yml
+            mode: '0644'
+
+        - name: Apply Flannel
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/kube-flannel.yml
+          register: flannel_apply
+          changed_when: flannel_apply.stdout is search(' created| configured')
+
+- name: Join workers without persisting bootstrap credentials
+  hosts: workers
+  become: true
+  serial: 1
+  tasks:
+    # checkモードでは参加処理・トークン発行を行わない。
+    - name: Join and verify worker
+      when: not ansible_check_mode
+      block:
+        # ローカルのkubelet設定とクラスタ登録状態を照合する。
+        - name: Check worker kubelet configuration
+          ansible.builtin.stat:
+            path: /etc/kubernetes/kubelet.conf
+          register: worker_config
+
+        - name: Check whether worker is registered
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - get
+              - node
+              - '{{ inventory_hostname }}'
+              - --ignore-not-found
+              - -o
+              - json
+          delegate_to: "{{ groups['control_plane'][0] }}"
+          register: registered_worker
+          changed_when: false
+
+        - name: Refuse conflicting or partial worker identity
+          ansible.builtin.assert:
+            that:
+              - worker_config.stat.exists == (registered_worker.stdout | length > 0)
+            fail_msg: >-
+              Kubelet configuration and node registration disagree. Automatic rejoin and deletion are
+              disabled.
+
+        # 未参加ノードだけに短命トークンを発行し、stdin経由で参加させる。
+        - name: Bootstrap new worker
+          when: not worker_config.stat.exists
+          block:
+            - name: Compute public cluster CA hash
+              ansible.builtin.shell: |
+                set -o pipefail
+                openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt |
+                  openssl pkey -pubin -outform DER |
+                  sha256sum | cut -d ' ' -f 1
+              args:
+                executable: /bin/bash
+              delegate_to: "{{ groups['control_plane'][0] }}"
+              register: cluster_ca_hash
+              changed_when: false
+
+            - name: Create short-lived bootstrap token in memory
+              ansible.builtin.command: kubeadm token create --ttl 10m
+              delegate_to: "{{ groups['control_plane'][0] }}"
+              register: join_token
+              no_log: true
+              changed_when: true
+
+            - name: Join worker using configuration on stdin
+              ansible.builtin.command:
+                argv:
+                  - kubeadm
+                  - join
+                  - --config=/dev/stdin
+                stdin: "{{ lookup('template', 'templates/kubeadm-join.yml.j2') }}"
+                creates: /etc/kubernetes/kubelet.conf
+              no_log: true
+              diff: false
+          always:
+            # 成功・失敗にかかわらず、発行したトークンの削除を試みる。
+            - name: Revoke temporary bootstrap token
+              ansible.builtin.command:
+                argv:
+                  - kubeadm
+                  - token
+                  - delete
+                  - '{{ join_token.stdout }}'
+              delegate_to: "{{ groups['control_plane'][0] }}"
+              when: join_token is defined and join_token.stdout is defined
+              no_log: true
+              changed_when: true
+
+- name: Verify node registration and system workloads
+  hosts: control_plane
+  become: true
+  tasks:
+    # 参加後にノードの状態・IP・バージョンとシステムPodを確認する。
+    - name: Verify completed cluster
+      when: not ansible_check_mode
+      block:
+        - name: Wait for each expected node
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - wait
+              - --for=condition=Ready
+              - 'node/{{ item }}'
+              - --timeout=300s
+          loop: "{{ groups['kubernetes_nodes'] }}"
+          changed_when: false
+
+        - name: Read node identities and labels
+          ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o json
+          register: cluster_nodes
+          changed_when: false
+
+        - name: Verify node IP and version
+          ansible.builtin.assert:
+            that:
+              - node.status.nodeInfo.kubeletVersion == kubernetes_version
+              - >-
+                hostvars[item].ansible_host in
+                (node.status.addresses | selectattr('type', 'equalto', 'InternalIP') |
+                 map(attribute='address') | list)
+          vars:
+            node: >-
+              {{ (cluster_nodes.stdout
+                | from_json)['items']
+                | selectattr('metadata.name', 'equalto', item)
+                | first }}
+          loop: "{{ groups['kubernetes_nodes'] }}"
+
+        # Workerの役割ラベルを補い、CNI・DNSの展開完了を待つ。
+        - name: Label worker role when absent
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - label
+              - node
+              - '{{ item.metadata.name }}'
+              - node-role.kubernetes.io/worker=
+          loop: "{{ (cluster_nodes.stdout | from_json)['items'] }}"
+          loop_control:
+            label: '{{ item.metadata.name }}'
+          when:
+            - item.metadata.name in groups['workers']
+            - "'node-role.kubernetes.io/worker' not in item.metadata.labels"
+          changed_when: true
+
+        - name: Wait for Flannel rollout
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n kube-flannel rollout status
+            daemonset/kube-flannel-ds --timeout=300s
+          changed_when: false
+
+        - name: Wait for CoreDNS rollout
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n kube-system rollout status
+            deployment/coredns --timeout=300s
+          changed_when: false

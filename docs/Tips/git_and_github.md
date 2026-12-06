@@ -160,6 +160,58 @@ gh auth status --hostname github.com #トークンスコープ
 
 
 ## 復旧コマンド
+
+### ローカルのmainに誤ってコミットした場合（push前）
+
+目的は、誤コミットを作業ブランチに残し、ローカルのmainだけを誤コミット前の位置へ戻すこと。リポジトリのディレクトリで実行する。コミットを作り直す必要はない。
+
+まず状態と履歴を確認する。
+
+```bash
+git status --short --branch
+git fetch origin
+git log -5 --oneline --decorate
+git log --oneline origin/main..main
+git log --oneline main..origin/main
+```
+
+- 現在のブランチがmainで、未コミット変更がないことを確認する。変更があれば先に退避する。
+- `origin/main..main` に誤コミットが表示され、`main..origin/main` が空であることを確認する。
+- 誤コミットがすでにリモートのmainへpushされている場合は、この手順で復旧しない。共有済みの履歴を強制pushで戻さず、revert等の対応を検討する。
+
+今回の例では、誤コミットが `e62ba20`、その直前のコミットが `55b7d55` で、`origin/main` も `55b7d55` を指していた。
+
+```text
+復旧前：main → e62ba20 → 55b7d55 ← origin/main
+```
+
+次に、誤コミットの位置で作業ブランチを作成して切り替える。その後、mainを確認済みのコミットへ戻す。
+
+```bash
+# 以下のブランチ名・コミットIDは今回の実例。再利用時は実際の値に置き換える。
+git switch -c feature/kubeadm-iac
+git branch -f main 55b7d55
+```
+
+`git switch -c` は現在のコミットを指す新しいブランチを作り、そのブランチへ切り替える。`git branch -f main` はmainの指す位置だけを変更する。作業ブランチが誤コミットを保持しているため、変更内容は残る。必ずブランチ作成・切り替えの成功を確認してからmainを戻す。
+
+```text
+復旧後：feature/kubeadm-iac → e62ba20 → 55b7d55 ← main・origin/main
+```
+
+最後に結果を確認する。
+
+```bash
+git status --short --branch
+git log -3 --oneline --decorate
+git rev-list --left-right --count main...origin/main
+git diff --stat main...HEAD
+```
+
+完了条件は、現在のブランチが作業ブランチで未コミット変更がなく、誤コミットを保持していること。今回の例ではmainとorigin/mainの差が `0 0` になり、`git diff --stat main...HEAD` に作業内容が表示される。ここまでの操作ではpushや再コミットは行わない。
+
+### その他の復旧コマンド
+
 ```bash
 
 # addを取り消したい

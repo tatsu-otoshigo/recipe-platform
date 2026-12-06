@@ -1,0 +1,9 @@
+# Ansible管理。省略した値は固定したcontainerdバージョンの既定値を使用する。
+version = 3
+disabled_plugins = []
+
+[plugins.'io.containerd.cri.v1.images'.pinned_images]
+  sandbox = '{{ sandbox_image }}'
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  SystemdCgroup = true

@@ -1,0 +1,108 @@
+---
+- name: Verify cross-node Pod, Service and DNS connectivity
+  hosts: control_plane
+  become: true
+  tasks:
+    # checkモードでは検証リソースを作成・削除しない。
+    - name: Run connectivity checks
+      when: not ansible_check_mode
+      block:
+        # 検証専用Namespaceにサーバー・クライアント・Serviceを作成する。
+        - name: Render test resources
+          ansible.builtin.template:
+            src: net-check.yml.j2
+            dest: /etc/kubernetes/net-check-iac.yml
+            mode: '0644'
+
+        - name: Apply test resources
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/net-check-iac.yml
+          register: test_apply
+          changed_when: test_apply.stdout is search(' created| configured')
+
+        # Podの準備完了を待ち、必ず別ノードに配置されていることを確認する。
+        - name: Wait for test pods
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n {{ verification_namespace }}
+            wait --for=condition=Ready pod/net-server pod/net-client --timeout=300s
+          changed_when: false
+
+        - name: Read test pod placement
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n {{ verification_namespace }} get pods -o json
+          register: test_pods
+          changed_when: false
+
+        - name: Verify cross-node placement
+          ansible.builtin.assert:
+            that:
+              - server_pod.spec.nodeName == groups['control_plane'][0]
+              - client_pod.spec.nodeName == groups['workers'][0]
+              - server_pod.spec.nodeName != client_pod.spec.nodeName
+          vars:
+            server_pod: >-
+              {{ (test_pods.stdout
+                | from_json)['items']
+                | selectattr('metadata.name', 'equalto', 'net-server')
+                | first }}
+            client_pod: >-
+              {{ (test_pods.stdout
+                | from_json)['items']
+                | selectattr('metadata.name', 'equalto', 'net-client')
+                | first }}
+
+        # Pod IP・Service IP・DNS名の3経路でHTTPを検証する。
+        - name: Read Service IP
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n {{ verification_namespace }}
+            get service net-server -o jsonpath={.spec.clusterIP}
+          register: test_service_ip
+          changed_when: false
+
+        - name: Verify HTTP over Pod IP, Service IP and DNS
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - -n
+              - '{{ verification_namespace }}'
+              - exec
+              - net-client
+              - --
+              - wget
+              - -T
+              - '5'
+              - -qO-
+              - 'http://{{ item }}'
+          vars:
+            server_pod: >-
+              {{ (test_pods.stdout
+                | from_json)['items']
+                | selectattr('metadata.name', 'equalto', 'net-server')
+                | first }}
+          loop:
+            - '{{ server_pod.status.podIP }}'
+            - '{{ test_service_ip.stdout }}'
+            - 'net-server.{{ verification_namespace }}.svc.cluster.local'
+          register: http_result
+          changed_when: false
+          failed_when: http_result.rc != 0 or 'Welcome to nginx!' not in http_result.stdout
+          retries: 6
+          delay: 5
+          until: http_result.rc == 0 and 'Welcome to nginx!' in http_result.stdout
+
+        # DNSの応答が作成したServiceのClusterIPと一致することを確認する。
+        - name: Verify Service DNS answer
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf -n {{ verification_namespace }}
+            exec net-client -- nslookup net-server.{{ verification_namespace }}.svc.cluster.local
+          register: test_dns
+          changed_when: false
+          failed_when: test_dns.rc != 0 or test_service_ip.stdout not in test_dns.stdout
+
+        # 明示指定された場合だけ、成功した検証のリソースを片付ける。
+        - name: Delete test namespace only when explicitly requested
+          ansible.builtin.command: >-
+            kubectl --kubeconfig=/etc/kubernetes/admin.conf delete namespace {{ verification_namespace }} --wait=true --timeout=120s
+          when: verification_cleanup | bool
+          changed_when: true
