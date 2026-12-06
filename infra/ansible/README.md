@@ -110,6 +110,26 @@ hosts.yml + group_vars（対象と設定値）
 
 2つの設定ファイルはAnsibleが全体を管理する。変更時には対象VM側へバックアップを保存する。今回のVMではswap登録はもともとなく、fstabは変更されない。fstab以外でswapを生成する仕組み（zramや独自のswap unitなど）は管理対象外。
 
+### kubectlのエイリアス・Bash補完
+
+`files/kubectl-shell.bash` の内容をinventoryのSSHユーザーの `~/.bashrc` に管理ブロックとして追加する。既存設定を保持し、変更前のバックアップとBash構文検査を行う。`bash-completion` も導入する。
+
+- `k`：`kubectl`
+- `kgn`：`kubectl get nodes -o wide`
+- `kgpa`：`kubectl get pods -A -o wide`
+- `kctx`：`kubectl config current-context`
+- `kubectl`・`k`：BashのTab補完。kubectl導入前は補完処理をスキップし、導入後のシェルで有効になる。
+
+OS設定全体に含まれるが、シェル設定だけを適用する場合は `--tags shell` を指定する。対象は両VMのSSHユーザーで、root用設定やkubeconfig・アクセス権限は追加しない。手元のホストには同じファイルの内容を別途反映する。
+
+```bash
+# リポジトリルートで変更予定を確認し、シェル設定だけを適用する。
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --check --diff
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --diff
+```
+
+新しいSSH接続か `source ~/.bashrc` で反映し、`alias k kgn kgpa kctx` と `complete -p kubectl k` で定義を確認する。2026-12-06にホスト・両VMの対話Bashで定義と `k ge` → `get` の補完候補を確認。両VMへの実適用後、再適用はともに `changed=0 failed=0`。これはシェル設定だけの検証で、OS設定全体・クラスタ再構築の実適用検証には含めない。
+
 ### 実行前提
 
 - ホストにAnsibleが導入されていること。標準モジュールだけを利用し、追加コレクションは不要。構文・チェックモード検証にはansible-core 2.16.3を使用。

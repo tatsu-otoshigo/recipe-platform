@@ -760,6 +760,30 @@ systemctl status systemd-sysctl --no-pager
 - ホストの保存済み `~/.bash_history` は当初00:17 JST更新だったが、ユーザーの履歴保存後、22:31 JST更新のファイルで両VMの起動・SSH接続とCP-1への再起動要求を追加確認した。操作時間帯の21:45〜22:15はユーザー申告であり、個々のコマンドの日時は履歴から確定できない。`logs/user-shell/` に今回分の記録はない。
 - ユーザー依頼によりCodexがOS設定のみをAnsible化。ansible-core 2.16.3で構文チェック成功、両VMの `--check --diff` は `changed=0 unreachable=0 failed=0`。実適用・再適用と未設定VMからの構築は未検証。VMの設定変更や再起動は実行していない。
 
+**kubectlのエイリアス・Bash補完（2026-12-06追加）**
+
+目的は、対話操作で入力を短縮し、kubectlのサブコマンド・引数をTabで補完すること。ホスト上のリポジトリルートから次を実行する。`--tags shell` により、swap・sysctl・クラスタには変更を加えず、bash-completionとSSHユーザーの `.bashrc` だけを管理する。
+
+```bash
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --syntax-check
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --check --diff
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell --diff
+# 再適用でchanged=0・failed=0を確認する。
+ansible-playbook -i infra/ansible/inventories/local/hosts.yml infra/ansible/playbooks/os-setup.yml --tags shell
+```
+
+対象VMへ新しくSSH接続するか、既存のBashで次を実行する。
+
+```bash
+source ~/.bashrc
+alias k kgn kgpa kctx
+complete -p kubectl k
+```
+
+4つのエイリアスが表示され、kubectlとkに `__start_kubectl` の補完が登録されることを確認する。`k ge` と入力してTabを押すと `get` に補完される。Pod名等の動的な候補取得には、別途そのユーザーのkubeconfigとAPIアクセス権限が必要。補完設定のために管理用kubeconfigをWorkerへ配布しない。
+
+Codexがホスト・cp-1・worker-1の `tkmt` ユーザーへ反映し、対話Bashの定義と補完候補を確認済み。両VMの再適用は `ok=4 changed=0 unreachable=0 failed=0`。設定内容の正本は [kubectl-shell.bash](../../infra/ansible/playbooks/files/kubectl-shell.bash)。ホストには同じ内容を `.bashrc` の管理ブロックへ反映した。
+
 #### 3.2 containerd導入・設定（各VMで手作業）
 
 目的は、Kubernetesがコンテナの起動・停止を依頼するランタイムを用意すること。導入前の確認、パッケージ導入、設定、サービス起動、再起動後の確認の順に進める。
