@@ -20,6 +20,10 @@
 | B-004 | 別VMでの再構築検証（Ansible） | 中 | 実装と事前検証までで完了。再構築の実証は未実施 | 必要時にVMを作り直し、`site.yml` で構築できるか確認する | [infra/ansible](../infra/ansible/README.md) |
 | B-005 | 検証用リソースの片付け確認 | 低 | `net-check` Namespaceは存在しないことを確認済み（2026-12-07） | 手順書とSTATUS.mdへ反映する | [構築手順](Tips/kubeadm-k8s-deploy.md) |
 | B-006 | Podに `readinessProbe` / `livenessProbe` を設定する | 中 | 難易度が高いため後回し（ユーザー判断）。`kubernetes/base/pod.yaml` には未設定 | Podの単体動作を確認後に、`httpGet`（`/`、port 3000）で設定する。readinessは受付可否、livenessは再起動判断の用途。Deployment化の前までに対応する | [構築手順 6〜7](Tips/kubeadm-k8s-deploy.md#67-イメージの準備とデプロイ) |
+| B-007 | LoadBalancerによるホストからの接続 | 中 | `port-forward` でホストからトップページを表示できた（ユーザー報告）。常設の接続方法は後回し | ローカルクラスタでLoadBalancerを利用する方法を検討し、ホストからトップページにアクセスできることを確認する | [構築手順](Tips/kubeadm-k8s-deploy.md) |
+| B-008 | 認証・認可の導入 | 高 | 最初の実装では後回し。既存要件では夫婦のGoogleアカウントに限定した利用が初回リリースに必要 | Googleログイン・ログアウトと利用者の許可方法を設計・実装し、許可されていない利用者からのデータアクセスを防げることを確認する | [要件 R-007・R-008](overview/requirements.md) |
+| B-009 | 食材情報と食材名検索 | 高 | 最初の実装は登録日・料理名・URLと料理名検索に絞る。食材名・数量は後回し | 食材情報の登録方法と食材名検索を設計し、必要に応じて数量の扱いも検討する | [要件 R-001・R-002](overview/requirements.md) |
+| B-010 | 独立したAPIの必要性を検討する | 低 | 最初はホストPCからの利用を対象とし、Next.jsのサーバー側処理でDBへ接続する方針。独立したAPIの構築は後回し | 別クライアントからの利用やバックエンド分離が必要になった時点で、APIの要否と構成を検討する | [アプリケーション設計](overview/application-design.md) |
 
 ## B-001 コンテナイメージの置き場
 
