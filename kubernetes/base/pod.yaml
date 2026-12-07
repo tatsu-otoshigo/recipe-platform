@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: recipe-web
+  name: recipe-web
+  namespace: recipe-app
+spec:
+  containers:
+  - image: recipe-web:v1.2.0
+    name: recipe-web
+    # ノードのローカルに取り込んだイメージを使うため、レジストリへ取りに行かない設定にする
+    imagePullPolicy:  IfNotPresent
+    ports:
+    - containerPort: 3000
+    # ノードのメモリ(4GiB)を考慮して上限を決める
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
