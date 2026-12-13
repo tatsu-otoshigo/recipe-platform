@@ -37,6 +37,7 @@
   - [6〜7 イメージの準備とデプロイ](#67-イメージの準備とデプロイ)
   - [8 外部からの確認](#8-外部からの確認)
 - [対象外 (後続タスク)](#対象外-後続タスク)
+- [クラスタのバックアップと復元](#クラスタのバックアップと復元)
 - [環境を変更する操作の扱い](#環境を変更する操作の扱い)
 - [更新の目安](#更新の目安)
 - [参考資料](#参考資料)
@@ -132,7 +133,7 @@ OSの `current` イメージやAPTリポジトリは更新される。OSを同�
 
 ## Ansibleによる再構築
 
-目的は、SSH接続可能なUbuntu VMから同じ構成のクラスタを新規構築すること。VM作成は既存の [libvirt定義](../../infra/libvirt/README.md) と本書の「2 VM作成」を再利用し、既存の [OS設定Playbook](../../infra/ansible/playbooks/os-setup.yml) を拡張した。バックアップ・レストアは別途設計する。
+目的は、SSH接続可能なUbuntu VMから同じ構成のクラスタを新規構築すること。VM作成は既存の [libvirt定義](../../infra/libvirt/README.md) と本書の「2 VM作成」を再利用し、既存の [OS設定Playbook](../../infra/ansible/playbooks/os-setup.yml) を拡張した。クラスタの復元は [etcdの手順](kubeadm-etcd-recovery.md) を参照する。
 
 - 構築入口：[site.yml](../../infra/ansible/playbooks/site.yml)。事前確認→OS設定→runtime・パッケージ→初期化・Flannel→Worker参加・Ready確認。
 - 通信検証：[verify.yml](../../infra/ansible/playbooks/verify.yml)。cp-1と最初のWorkerへ検証Podを置き、Pod IP・Service IP・DNS名でHTTP取得を確認する。
@@ -1226,6 +1227,11 @@ kubectl get namespace net-check
 - Control Planeの冗長化 (今回は1台。ホスト停止時は両ノードが停止する)。
 - Prometheus / Grafanaなどの監視。ローカルでは当面 `kubectl logs` を基本とする。
 - GKE本番へのデプロイ、CI/CDからの自動デプロイ。
+
+## クラスタのバックアップと復元
+
+- Kubernetesリソースの復元には [etcdのバックアップと復元手順](kubeadm-etcd-recovery.md) を使用する。
+- VM全体の復旧には [libvirtのVMバックアップと復元手順](libvirt.md#停止中のcp-1とworker-1をバックアップする) を使用する。
 
 ## 環境を変更する操作の扱い
 

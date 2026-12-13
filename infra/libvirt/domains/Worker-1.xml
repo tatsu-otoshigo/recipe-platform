@@ -7,6 +7,9 @@
     <type arch='x86_64'>hvm</type>
     <boot dev='hd'/>
   </os>
+  <features>
+    <acpi/>
+  </features>
   <cpu mode='host-passthrough'/>
   <devices>
     <disk type='file' device='disk'>

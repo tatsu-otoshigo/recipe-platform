@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: recipe-web
+  namespace: recipe-app
+  labels:
+    app: recipe-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recipe-web
+  template:
+    metadata:
+      labels:
+        app: recipe-web
+    spec:
+      containers:
+        - name: recipe-web
+          image: recipe-web:v1.2.0
+          # ノードに取り込み済みのイメージを優先する
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
