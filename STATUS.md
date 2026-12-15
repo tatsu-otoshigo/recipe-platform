@@ -1,15 +1,38 @@
 # Recipe Platform｜開発状況
 
-更新日：2026-12-06
+更新日：2026-12-14
 
 ## 作業再開
+
+- 2026-12-14（T-071完了）：ユーザーが両VMの元qcow2を退避し、バックアップのコピーで起動。起動間隔が空き、単体Podが削除されたため、ユーザーがReplicaSetを適用した。CodexがACPIを有効化した `Worker-1` の正常停止と再起動を検証し、両ノードの `Ready`、ReplicaSetのPodの `1/1 Running`、ホストからWebのHTTP 200を確認した。[復元検証とACPI設定](docs/Tips/libvirt.md#復元コピーの起動とworker-1の正常停止を確認する)
+- 2026-12-12（T-071）：ユーザーが停止中の `CP-1`・`Worker-1` のVMバックアップを取得。Codexが両VMのqcow2・永続定義XML・cloud-init ISOの計6ファイルを元と照合し、両qcow2の整合性検査に成功。バックアップはホストの `~/vm-backups/` 配下に保存。[バックアップ手順](docs/Tips/libvirt.md#停止中のcp-1とworker-1をバックアップする)
+
+- 2026-12-07：最小Webアプリを単体Pod・Serviceでローカルクラスタへ配置。PR #8はマージ済み。両VMをゲスト内から再起動し、再起動前後のboot IDの変化と両ノードReadyを確認。Podはworker-1で `1/1 Running` に復帰し、ServiceのEndpointSliceは再起動後のPod IPを参照。ホストのport-forward経由でHTTP 200とトップページのタイトル・見出しを確認。LoadBalancerによる接続は後続課題（B-007）。MVPとPostgreSQLの確認を含むT-069は未完了。
 
 - 作業場所は `~/projects/recipe-platform`。Webアプリは `apps/web/`。
 - [PR #4](https://github.com/tatsu-otoshigo/recipe-platform/pull/4) は GitHub の `main` にマージ済み（`068b2ba`）。次回から再開ルールやGitのTipsは別PRにまとめる。
 
 ### 次のタスク
 
-T-067のクラスタ初期化・Worker参加とT-068のCNI導入・疎通確認は完了。**T-070のkubeadm環境のIaC化は、ユーザー判断により実装・事前検証までを今回の範囲として完了**。別VMでの再構築実証は未実施で、必要時の後続検証とする。検証用リソースの片付けとレシピアプリのデプロイは後続。T-066のノード前提準備は2026-12-06に完了。両VMのkubeadm・kubelet・kubectlは `v1.37.3`（パッケージ `1.37.3-1.1`）で揃い、3パッケージの更新固定を確認済み。OS設定とcontainerdの稼働・設定も確認済み。両ノードのReadyとシステムPodのRunningを確認済み。検証用Podでノード間・Service・DNS通信は確認済み。レシピアプリのデプロイは未実施。
+**次回はホストPCのDockerでPostgreSQLを起動するところから再開する。** [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。アプリ実装とDB構築は着手前。
+
+| 順序 | 作業 | 完了条件 |
+|---|---|---|
+| 1 | ホストPCのDockerでPostgreSQLを起動する | 名前付きボリュームを付けて起動し、ホストから接続して `SELECT 1` が `1` を返す。 |
+| 2 | `recipes` テーブルとダミーデータを用意する | テーブルの作成手順をコード化する。SQLでダミーデータを取得でき、同じボリュームでコンテナを作り直してもデータが残る。 |
+| 3 | Next.jsからDBを読み取り、一覧を表示する | ホストのブラウザでダミーレシピの登録日・料理名・URLを表示し、元ページを開ける。ここを最初の実装の区切りとする。 |
+| 4 | 登録、料理名検索、編集・削除を順に追加する | 設計書第10章の確認項目を、ホストPCのブラウザでダミーデータを使って満たす。 |
+| 5 | T-069に向け、ローカルKubernetesでWebとDBを動かす | 別々のPodで起動し、ホストから基本操作ができる。DBのPodを作り直しても登録データが残る。 |
+
+#### PostgreSQLの推奨候補（2026-12-08調査）
+
+- **PostgreSQL 18.7、Docker公式イメージ `postgres:18.7-bookworm`** を推奨する。18系は2030-11-14までサポートされ、18.7は調査時点の最新修正版。今回の基本操作に19系の新機能は必要なく、修正が積み重なった18系で始められる。タグを明示して起動に使った版を追えるようにし、着手時に同じ18系の最新修正版を確認する。[PostgreSQLのバージョン方針](https://www.postgresql.org/support/versioning/)・[Docker公式イメージ](https://hub.docker.com/_/postgres)
+- PostgreSQL 18の公式イメージでは、名前付きボリュームを `/var/lib/postgresql` にマウントする。既定のデータディレクトリはその配下の `/var/lib/postgresql/18/docker`。[Docker公式イメージのPGDATA説明](https://hub.docker.com/_/postgres#pgdata)
+- 最初はホストPCで動作を確認し、ConfigMapとSecretはKubernetesへ移す段階で検討する。ホスト名やポートなどの設定とパスワードを分け、データの保存はボリュームで扱う。本番DBの配置と採用バージョンはT-005で検討する。
+
+### ローカルKubernetes構築の確認済み事項
+
+T-066〜T-068は完了。両VMでOS設定とcontainerdの稼働・設定、kubeadm・kubelet・kubectl `v1.37.3`（パッケージ `1.37.3-1.1`）と3パッケージの更新固定を確認済み。両ノードのReady、システムPodのRunning、ノード間のPod・Service・DNS通信を確認済み。検証用の `net-check` Namespaceは削除確認済み。T-070は実装と事前検証までを完了とし、別VMでの再構築実証は後続検証とする。
 
 ①OS設定は [infra/ansible](infra/ansible/README.md) へAnsible化済み。構文チェックと両VMのチェックモードは成功（両VMとも `changed=0 failed=0`）。実適用・再適用と未設定VMからの構築は未検証。2026-12-05のユーザー希望により、当面は学習のため手作業で進める。containerdの手順は [構築手順の3.2](docs/Tips/kubeadm-k8s-deploy.md#32-containerd導入設定各vmで手作業) を参照する。
 

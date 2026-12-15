@@ -55,7 +55,7 @@ kubectl apply --dry-run=server -f kubernetes/base/pod.yaml -f kubernetes/base/se
 kubectl apply -f kubernetes/base/pod.yaml -f kubernetes/base/service.yaml
 ```
 
-初回のNamespace作成後、サーバー側の事前検証が成功することを確認する。現在の `kustomization.yaml` にもNamespace・Pod・Serviceが含まれている。
+初回のNamespace作成後、サーバー側の事前検証が成功することを確認する。上記は単体Podで検証したときの手順。現在の `kustomization.yaml` はNamespace・ReplicaSet・Serviceを参照する。既存のNamespaceとServiceにReplicaSetを配備する場合は、`kubectl apply -f kubernetes/base/replicaset.yaml` を実行し、`kubectl -n recipe-app get rs,pod -o wide` でReadyが1になることを確認する。
 
 ## 4. 起動と通信を確認する
 
@@ -75,4 +75,29 @@ Serviceは `ClusterIP` のため、クラスタ内から確認する。今回の
 curl -i http://<ServiceのClusterIP>/
 ```
 
-この手順では単体Podを使用する。Pod自体が削除された場合は自動で再作成されない。ブラウザからの公開と再起動後の動作確認は別途実施する。
+この手順では単体Podを使用する。Pod自体が削除された場合は自動で再作成されない。常設の公開方法は後続課題とする。
+
+## 5. VM再起動後の確認
+
+2026-12-07に両VMをゲスト内から再起動し、再起動前後のboot IDの変化を確認した。ホストから各VMへ接続して実行する。対象ホストを確認してから実施する。
+
+```bash
+cat /proc/sys/kernel/random/boot_id
+sudo systemctl reboot
+```
+
+再接続後にboot IDが変わったことを確認する。Control Planeを先に再起動し、Kubernetes APIの復帰後にworkerを再起動した。ホストで両ノードとPodの状態を確認する。
+
+```bash
+kubectl get nodes
+kubectl -n recipe-app get pod,svc,endpointslice -o wide
+kubectl -n recipe-app logs recipe-web
+```
+
+両ノードが `Ready`、Podが `1/1 Running` に復帰し、EndpointSliceがPodを参照することを確認した。ホストで次を実行し、ブラウザで `http://localhost:8080` を開く。
+
+```bash
+kubectl -n recipe-app port-forward svc/recipe-web 8080:80
+```
+
+トップページが表示されることを確認した。HTTP 200とページの見出しも確認済み。`port-forward` は確認後に `Ctrl+C` で終了でき、再接続時は再実行する。LoadBalancerによる接続は後続課題。

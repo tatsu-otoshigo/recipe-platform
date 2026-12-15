@@ -110,6 +110,55 @@ virsh undefine vm1 --remove-all-storage
 # スナップショットがある場合は --snapshots-metadata を追加
 ```
 
+### 停止中のCP-1とWorker-1をバックアップする
+
+Ubuntuホストで、両VMの仮想ディスク・永続定義XML・cloud-init ISOをまとめて保存する。停止後に `domblklist --inactive --details` で接続ディスクを、`qemu-img info --backing-chain` でqcow2に依存ファイルがないことを確認する。コピーが終わるまで両VMを停止したままにする。
+
+```bash
+(
+  set -euo pipefail
+  export LC_ALL=C
+  umask 077
+
+  for vm in CP-1 Worker-1; do
+    if [[ $(virsh -r -c qemu:///system domstate "$vm") != "shut off" ]]; then
+      printf '%s must be shut off before backup.\n' "$vm" >&2
+      exit 1
+    fi
+  done
+
+  images=/var/lib/libvirt/images
+  mkdir -p "$HOME/vm-backups"
+  backup=$(mktemp -d "$HOME/vm-backups/recipe-platform-$(date +%F)-XXXXXX")
+
+  for vm in CP-1 Worker-1; do
+    virsh -r -c qemu:///system dumpxml "$vm" --inactive > "$backup/$vm.xml"
+    for file in "$vm.qcow2" "$vm-seed.iso"; do
+      cp --sparse=always --reflink=never "$images/$file" "$backup/$file"
+      cmp "$images/$file" "$backup/$file"
+    done
+    qemu-img check "$backup/$vm.qcow2"
+  done
+
+  ls -lh "$backup"
+  printf 'Backup verified: %s\n' "$backup"
+)
+```
+
+一覧に計6ファイルが揃い、最後に `Backup verified:` と保存先が表示されることを確認する。2026-12-12にユーザーが取得し、Codexが元ファイルと永続定義XMLとの一致、両qcow2の整合性を確認した。
+
+### 復元コピーの起動とWorker-1の正常停止を確認する
+
+2026-12-13にユーザーが停止中の両VMの元qcow2を退避し、バックアップから作ったコピーを元のディスク参照先に配置して起動した。コントロールプレーンの起動からWorkerの起動までに猶予時間を超えたため、単体Podが削除された。ユーザーは `kubectl apply -f kubernetes/base/replicaset.yaml` でWebをReplicaSetとして配備した。
+
+2026-12-14の停止テストでは、ACPIが無効だったためゲストの電源断要求が `halt` に切り替わり、QEMUプロセスが残った。Codexは両vCPUの停止を確認してから、Ubuntuホストで `virsh -c qemu:///system destroy Worker-1` を実行し、`domstate` が `shut off` になることを確認した。
+
+ホストで `virsh -r -c qemu:///system dumpxml Worker-1 --inactive` をファイルへ保存し、コピーの `<features>` に `<acpi/>` を追加した。`virt-xml-validate <XMLファイル> domain` で構文を検証し、停止中に `virsh -c qemu:///system define --validate <XMLファイル>` で登録した。再取得した永続定義を比較し、変更がACPIの追加だけであることを確認した。Git管理の `infra/libvirt/domains/Worker-1.xml` にも同じ設定を反映した。
+
+ホストで `virsh -c qemu:///system start Worker-1` を実行し、起動後に `virsh -c qemu:///system shutdown Worker-1 --mode acpi` で正常停止を要求する。`virsh -r -c qemu:///system domstate Worker-1 --reason` が `shut off (shutdown)` になることを確認してから、再度起動する。
+
+`kubectl get nodes` で両ノードが `Ready`、`kubectl -n recipe-app get rs,pod -o wide` でReplicaSetのPodが `1/1 Running` であることを確認する。Codexはこれらに加え、[Serviceへのポート転送](deploy_conatiner.md#5-vm再起動後の確認)経由でトップページのHTTP 200を確認した。
+
 ## 8. ネットワーク
 
 ```bash
