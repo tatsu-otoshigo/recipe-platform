@@ -1,6 +1,6 @@
 # Recipe Platform｜開発状況
 
-更新日：2026-12-14
+更新日：2026-12-16
 
 ## 作業再開
 
@@ -14,13 +14,13 @@
 
 ### 次のタスク
 
-**次回はホストPCのDockerでPostgreSQLを起動するところから再開する。** [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。アプリ実装とDB構築は着手前。
+**次回はホストPCのDockerでPostgreSQLを起動するところから再開する。** [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。現在は固定のトップページまで動作確認済み。レシピ管理機能とDB構築は着手前。[Web開発ガイド](apps/web/README.md) に現行コードの読み方と一覧実装後の確認方法を記載した。
 
 | 順序 | 作業 | 完了条件 |
 |---|---|---|
 | 1 | ホストPCのDockerでPostgreSQLを起動する | 名前付きボリュームを付けて起動し、ホストから接続して `SELECT 1` が `1` を返す。 |
 | 2 | `recipes` テーブルとダミーデータを用意する | テーブルの作成手順をコード化する。SQLでダミーデータを取得でき、同じボリュームでコンテナを作り直してもデータが残る。 |
-| 3 | Next.jsからDBを読み取り、一覧を表示する | ホストのブラウザでダミーレシピの登録日・料理名・URLを表示し、元ページを開ける。ここを最初の実装の区切りとする。 |
+| 3 | Next.jsのサーバー側でDBを読み取り、Reactで一覧を表示する | ホストのブラウザでダミーレシピの登録日・料理名・URLを表示し、元ページを開ける。ここを最初の実装の区切りとする。 |
 | 4 | 登録、料理名検索、編集・削除を順に追加する | 設計書第10章の確認項目を、ホストPCのブラウザでダミーデータを使って満たす。 |
 | 5 | T-069に向け、ローカルKubernetesでWebとDBを動かす | 別々のPodで起動し、ホストから基本操作ができる。DBのPodを作り直しても登録データが残る。 |
 
@@ -132,7 +132,7 @@ T-066〜T-068は完了。両VMでOS設定とcontainerdの稼働・設定、kubea
 
 ### これまでに決定したこと
 
-- Next.js / TypeScript / PostgreSQLを採用
+- Next.js（App Router） / React / TypeScript / PostgreSQLを採用
 - Google Cloud上のGKEを実行基盤として採用
 - TerraformとGitHub Actionsを利用
 - モノレポ構成とし、アプリケーションは`apps/web/`に配置
