@@ -1,6 +1,7 @@
 # Recipe Platform 概要設計（GCP構成・更新版）
 
-更新日：2026-11-14  
+更新日：2026-12-16
+
 状態：**構成方針を反映した設計案（未実装）**  
 対象：GCP構成・公開方式・日次運用およびGit戦略。設計方針の決定事項と実装時の未決定事項を区別する。
 
@@ -12,7 +13,7 @@
 
 | 項目 | 方針 | 状態 |
 | :---- | :---- | :---- |
-| アプリ | Next.js / TypeScript | 決定済み |
+| アプリ | Next.js（App Router） / React / TypeScript | 決定済み |
 | DB | PostgreSQL | 製品は決定済み。配置は未決定 |
 | GKE | **GKE Standard、ゾーンクラスタ1つ、Spot Worker 1台** | 決定済みの方向性。具体的なゾーン/VM仕様は未決定 |
 | 稼働時間 | **日中のみ：夜間はノード0台、LBは削除** | 決定済み。具体的な時刻・自動化は未決定 |
@@ -22,15 +23,17 @@
 | オブジェクト保存 | Cloud Storage | 採用決定。バックアップ用途等は方式検討中 |
 | 監視 | Cloud Monitoring / Cloud Logging | 本番の設計案 |
 | CI/CD・IaC | GitHub Actions / Terraform | 利用方針決定 |
-| 開発環境 | 物理PCの別SSDに導入したUbuntu 24.04 LTS上で開発。kubeadmを使用し、OS・ミドルウェア構成はAnsibleで管理 | 決定済み。クラスタ詳細は未決定 |
+| 開発環境 | 物理PCの別SSDに導入したUbuntu 24.04 LTS上で開発。kubeadmを使用し、OS・ミドルウェア構成はAnsibleで管理 | ローカル検証用にControl PlaneとWorkerを各1台構築済み |
 | 運用予算 | 目標1,000円/月、許容上限3,000円/月 | 合意済み。総額未検証 |
 | 可用性・復旧 | 計画停止を許容、RTO 24h / RPO 24h | 合意済み。ただし計画停止と障害を区別して検証 |
+
+Webは `apps/web` を1つのコンテナイメージとして配備する。Reactで一覧と入力フォームを作り、Next.jsのサーバー側で検索条件の処理、入力検証、PostgreSQLへのアクセスを行う。画面とサーバー側のコードにはTypeScriptを使う。[アプリケーション設計](application-design.md) に画面からDBまでの処理を示す。
 
 「1リージョン・1ノード」は**ゾーンクラスタ1つを1リージョン内の1ゾーンに作る**という設計として扱う。リージョンクラスタ（複数ゾーンのControl Plane）ではない。
 
 ## 2\. 利用者視点の構成図
 
-![利用者視点（GCPマネージドサービス反映）](images/recipe_user_view.png)
+![利用者視点（GCPマネージドサービス反映）](../images/recipe_user_view.png)
 
 - 利用者はCloud DNSで名前解決したIPへHTTPS接続し、GKE Ingressが管理する外部Application LBを経由してNext.jsにアクセスする。  
 - 認証はGoogleアカウント。Googleログインに成功しても、夫婦の許可リストに一致しない利用者にはアプリのデータアクセスを認可しない。  
@@ -39,7 +42,7 @@
 
 ## 3\. 開発・運用視点の構成図
 
-![開発・運用視点（マネージドサービス反映）](images/recipe_developer_view.png)
+![開発・運用視点（マネージドサービス反映）](../images/recipe_developer_view.png)
 
 - Ubuntu 24.04 LTS（物理PCに直接インストール）上でkubeadmによるローカルKubernetesを検証する。AnsibleでOS・ミドルウェア設定を管理し、GitHubでソース・設計書・Terraform・Ansible・マニフェストを管理する。  
 - GitHub Actionsが検証・コンテナイメージ作成を担い、Artifact Registryへpushする。GKEのWorkerがイメージをpullする。  
@@ -100,7 +103,7 @@ Cloud Storageへバックアップを保存する構成を候補とする。日�
 4. インフラ操作の自動化実行元・IAM権限・エラー時の再試行と通知。  
 5. 監視・ログ・バックアップの具体的アラート条件と保存期間。  
 6. コスト実測およびRTO/RPO・性能要件の検証。  
-7. DBテーブル・API一覧は概要設計の範囲外で、T-006の残課題。
+7. PostgreSQLの接続ライブラリとマイグレーション管理方法。独立したAPIの要否は [B-010](../backlog.md) で扱う。
 
 ## 8\. Git戦略
 
