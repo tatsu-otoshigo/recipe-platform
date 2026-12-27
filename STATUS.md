@@ -1,8 +1,10 @@
 # Recipe Platform｜開発状況
 
-更新日：2026-12-16
+更新日：2026-12-27
 
 ## 作業再開
+
+- 2026-12-27（GPU実習）：既存CP-1にWorker-2を追加し、3台Ready、RX 7800 XTのPod割当、vLLMの生成とGPU計測を確認。実習環境は保持中。参加前への復元は利用者の合図後に実施する。[検証・復元手順](docs/Tips/worker-2-gpu.md)
 
 - 2026-12-14（T-071完了）：ユーザーが両VMの元qcow2を退避し、バックアップのコピーで起動。起動間隔が空き、単体Podが削除されたため、ユーザーがReplicaSetを適用した。CodexがACPIを有効化した `Worker-1` の正常停止と再起動を検証し、両ノードの `Ready`、ReplicaSetのPodの `1/1 Running`、ホストからWebのHTTP 200を確認した。[復元検証とACPI設定](docs/Tips/libvirt.md#復元コピーの起動とworker-1の正常停止を確認する)
 - 2026-12-12（T-071）：ユーザーが停止中の `CP-1`・`Worker-1` のVMバックアップを取得。Codexが両VMのqcow2・永続定義XML・cloud-init ISOの計6ファイルを元と照合し、両qcow2の整合性検査に成功。バックアップはホストの `~/vm-backups/` 配下に保存。[バックアップ手順](docs/Tips/libvirt.md#停止中のcp-1とworker-1をバックアップする)

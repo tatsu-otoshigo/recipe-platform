@@ -1,0 +1,5 @@
+#cloud-config
+hostname: worker-2
+ssh_pwauth: false
+ssh_authorized_keys:
+  - SSH_PUBLIC_KEY
