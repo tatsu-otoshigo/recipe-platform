@@ -44,6 +44,8 @@
 
 ## 目的と現在の状態
 
+既存の2台にGPUワーカーを追加する場合は [Worker-2の構築と推論実習](worker-2-gpu.md) を参照する。
+
 開発PC上のVMにkubeadmでControl Plane 1台・Worker 1台のKubernetesクラスタを構築し、`apps/web`（Next.js）のコンテナをデプロイする。ホストのブラウザからトップページを表示することをゴールとする。後からWorkerを追加し、ノード参加やPodの分散配置も検証する。
 
 本書にホスト・VM・ネットワークの環境情報と再構築手順をまとめる。基本方針は [概要設計](../overview.md) に従い、VM・ネットワーク定義は [infra/libvirt](../../infra/libvirt/README.md) で管理する。2026-11-29のユーザー操作ログで、Ubuntu cloud imageのチェックサム一致と、2台分の仮想ディスクの30GiBへの拡張・所有者・権限設定を確認した。2026-12-06に手作業でのクラスタ構築とPod間・Service・DNS通信を確認済み。前提準備とクラスタ構築はWBSのT-066〜T-068に対応する。Ansibleによる新規VMからの構築は未検証。
