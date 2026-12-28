@@ -1,6 +1,6 @@
 # Recipe Platform｜開発状況
 
-更新日：2026-12-27
+更新日：2026-12-29
 
 ## 作業再開
 
@@ -16,7 +16,9 @@
 
 ### 次のタスク
 
-**次回はホストPCのDockerでPostgreSQLを起動するところから再開する。** [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。現在は固定のトップページまで動作確認済み。レシピ管理機能とDB構築は着手前。[Web開発ガイド](apps/web/README.md) に現行コードの読み方と一覧実装後の確認方法を記載した。
+**次回は[ホストからのSQL接続確認](docs/Tips/postgresql.md#ホストからsqlを実行する)から再開する。** 2026-12-29にホストPCで `recipe-db` の稼働、名前付きボリューム `recipe-db-data`、`127.0.0.1:5432` への `pg_isready` の応答を確認した。ホストからの `SELECT 1` の結果は未確認。停止中なら[既存コンテナの起動](docs/Tips/postgresql.md#既存のコンテナを起動する)から進める。
+
+[recipe-platform開発手順](docs/Tips/recipe-platform-development.md) にDB準備から一覧表示までの流れを記載した。 [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。現在は固定のトップページまで動作確認済み。次の実装対象は `recipes` テーブルと一覧表示。[Web開発ガイド](apps/web/README.md) に現行コードの読み方と一覧実装後の確認方法を記載した。
 
 | 順序 | 作業 | 完了条件 |
 |---|---|---|
@@ -26,9 +28,9 @@
 | 4 | 登録、料理名検索、編集・削除を順に追加する | 設計書第10章の確認項目を、ホストPCのブラウザでダミーデータを使って満たす。 |
 | 5 | T-069に向け、ローカルKubernetesでWebとDBを動かす | 別々のPodで起動し、ホストから基本操作ができる。DBのPodを作り直しても登録データが残る。 |
 
-#### PostgreSQLの推奨候補（2026-12-08調査）
+#### PostgreSQLの選定メモ（2026-12-08調査）
 
-- **PostgreSQL 18.7、Docker公式イメージ `postgres:18.7-bookworm`** を推奨する。18系は2030-11-14までサポートされ、18.7は調査時点の最新修正版。今回の基本操作に19系の新機能は必要なく、修正が積み重なった18系で始められる。タグを明示して起動に使った版を追えるようにし、着手時に同じ18系の最新修正版を確認する。[PostgreSQLのバージョン方針](https://www.postgresql.org/support/versioning/)・[Docker公式イメージ](https://hub.docker.com/_/postgres)
+- **PostgreSQL 18.7、Docker公式イメージ `postgres:18.7-bookworm`** をローカルで使用中。18系は2030-11-14までサポートされ、18.7は調査時点の最新修正版。今回の基本操作に19系の新機能は必要なく、修正が積み重なった18系で始められる。タグを明示して起動に使った版を追えるようにし、更新時に同じ18系の最新修正版を確認する。[PostgreSQLのバージョン方針](https://www.postgresql.org/support/versioning/)・[Docker公式イメージ](https://hub.docker.com/_/postgres)
 - PostgreSQL 18の公式イメージでは、名前付きボリュームを `/var/lib/postgresql` にマウントする。既定のデータディレクトリはその配下の `/var/lib/postgresql/18/docker`。[Docker公式イメージのPGDATA説明](https://hub.docker.com/_/postgres#pgdata)
 - 最初はホストPCで動作を確認し、ConfigMapとSecretはKubernetesへ移す段階で検討する。ホスト名やポートなどの設定とパスワードを分け、データの保存はボリュームで扱う。本番DBの配置と採用バージョンはT-005で検討する。
 

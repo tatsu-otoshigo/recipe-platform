@@ -38,7 +38,7 @@ npm run dev
 
 [トップページ](http://localhost:3000) で「Recipe Platform」の表示を確認します。レシピ一覧とDB接続は次の実装対象です。
 
-[Web開発ガイド](apps/web/README.md) · [要件定義](docs/overview/requirements.md) · [概要設計](docs/overview/overview.md) · [アプリケーション設計](docs/overview/application-design.md)
+[recipe-platform開発手順](docs/Tips/recipe-platform-development.md) · [PostgreSQLの構築・再開手順](docs/Tips/postgresql.md) · [Web開発ガイド](apps/web/README.md) · [要件定義](docs/overview/requirements.md) · [概要設計](docs/overview/overview.md) · [アプリケーション設計](docs/overview/application-design.md)
 
 
 ## Dockerによるビルド、コンテナ起動
