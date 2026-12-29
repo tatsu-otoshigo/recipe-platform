@@ -16,7 +16,7 @@
 
 ### 次のタスク
 
-**次回は[ホストからのSQL接続確認](docs/Tips/postgresql.md#ホストからsqlを実行する)から再開する。** 2026-12-29にホストPCで `recipe-db` の稼働、名前付きボリューム `recipe-db-data`、`127.0.0.1:5432` への `pg_isready` の応答を確認した。ホストからの `SELECT 1` の結果は未確認。停止中なら[既存コンテナの起動](docs/Tips/postgresql.md#既存のコンテナを起動する)から進める。
+**次回は[レシピテーブルの準備](docs/Tips/recipe-platform-development.md#レシピテーブルの準備)（T-035）から再開する。** 2026-12-29に `recipe-db` の稼働、名前付きボリューム `recipe-db-data`、`127.0.0.1:5432` への接続受付を確認した。ユーザーが[ホストのpsql](docs/Tips/postgresql.md#ホストからsqlを実行する)で `recipe_db` に `recipe` として接続し、`SELECT 1` が1行の `1` を返したため、順序1のDB起動・接続確認は完了。
 
 [recipe-platform開発手順](docs/Tips/recipe-platform-development.md) にDB準備から一覧表示までの流れを記載した。 [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。現在は固定のトップページまで動作確認済み。次の実装対象は `recipes` テーブルと一覧表示。[Web開発ガイド](apps/web/README.md) に現行コードの読み方と一覧実装後の確認方法を記載した。
 

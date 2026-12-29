@@ -100,6 +100,10 @@ psql -X -h 127.0.0.1 -p 5432 -U recipe -d recipe_db -W -c 'SELECT 1;'
 (1 row)
 ```
 
+2026-12-29にホストの端末から上記のコマンドを実行し、`1` が1行返ることを確認した。
+
+`fe_sendauth: no password supplied` が出た場合は、パスワードを対話入力できる端末で再実行する。入力中は文字が表示されない。
+
 この結果が得られたら、[レシピテーブルの準備](recipe-platform-development.md#レシピテーブルを準備する)へ進む。
 
 ## 起動ログを確認する
