@@ -16,9 +16,9 @@
 
 ### 次のタスク
 
-**次回は[レシピテーブルの準備](docs/Tips/recipe-platform-development.md#レシピテーブルの準備)（T-035）から再開する。** 2026-12-29に `recipe-db` の稼働、名前付きボリューム `recipe-db-data`、`127.0.0.1:5432` への接続受付を確認した。ユーザーが[ホストのpsql](docs/Tips/postgresql.md#ホストからsqlを実行する)で `recipe_db` に `recipe` として接続し、`SELECT 1` が1行の `1` を返したため、順序1のDB起動・接続確認は完了。
+**次回は[レシピ一覧](docs/Tips/recipe-platform-development.md#一覧を表示する)のサーバー側で、既存の3件を読み取るところから再開する（T-036の一部）。** まずホストの `psql` で3件を登録日時の降順、同時刻ならIDの降順で取得し、画面との比較に使う。現在の開発DBには[初回マイグレーション](apps/web/src/app/db/migrations/001_create_recipes.sql)を適用済み。T-035は進行中で、既存テーブルの更新マイグレーションは未検証。
 
-[recipe-platform開発手順](docs/Tips/recipe-platform-development.md) にDB準備から一覧表示までの流れを記載した。 [アプリケーション設計書](docs/overview/application-design.md)の全10章を作成し、[PR #9](https://github.com/tatsu-otoshigo/recipe-platform/pull/9)はマージ済み。現在は固定のトップページまで動作確認済み。次の実装対象は `recipes` テーブルと一覧表示。[Web開発ガイド](apps/web/README.md) に現行コードの読み方と一覧実装後の確認方法を記載した。
+2026-12-29にユーザーがホストから `SELECT 1` を実行し、`1` が1行返ることを確認した。続いて `recipes` にダミーデータを3件登録し、同じ `recipe-db-data` でコンテナを作り直した。CodexがSQLファイルと実DBの4列・制約・既定値を照合し、作り直す前後のCSV全3行・4列の一致を確認した。新しい `recipe-db` は稼働中、元の `recipe-db-before` は停止中。両方が同じボリュームを使うため、起動するのは1台だけにする。[構築・比較手順](docs/Tips/recipe-platform-development.md#レシピテーブルを準備する)
 
 | 順序 | 作業 | 完了条件 |
 |---|---|---|
