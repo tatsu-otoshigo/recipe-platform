@@ -16,7 +16,9 @@
 
 ### 次のタスク
 
-**次回は[レシピ一覧](docs/Tips/recipe-platform-development.md#一覧を表示する)のサーバー側で、既存の3件を読み取るところから再開する（T-036の一部）。** まずホストの `psql` で3件を登録日時の降順、同時刻ならIDの降順で取得し、画面との比較に使う。現在の開発DBには[初回マイグレーション](apps/web/src/app/db/migrations/001_create_recipes.sql)を適用済み。T-035は進行中で、既存テーブルの更新マイグレーションは未検証。
+**次回は[レシピ一覧](docs/Tips/recipe-platform-development.md#一覧を表示する)の仮表示を、登録日・料理名・元ページへのリンクに置き換える（T-036の一部）。** 2026-12-29にCodexが `feat/t-036-read-recipes` でLint・本番ビルドの成功を確認。ローカルで起動したNext.jsの `/recipes` がHTTP 200を返し、仮表示した3件のID・料理名・URL・日本時間の登録日と順序が実DBのSQL結果に一致した。再開時は `apps/web` で `npm run dev` を実行し、`/recipes` を開く。ブラウザでの表示とリンクの確認、登録処理はこれから行う。
+
+現在の開発DBには[初回マイグレーション](apps/web/src/app/db/migrations/001_create_recipes.sql)を適用済み。T-035は進行中で、既存テーブルの更新マイグレーションは未検証。
 
 2026-12-29にユーザーがホストから `SELECT 1` を実行し、`1` が1行返ることを確認した。続いて `recipes` にダミーデータを3件登録し、同じ `recipe-db-data` でコンテナを作り直した。CodexがSQLファイルと実DBの4列・制約・既定値を照合し、作り直す前後のCSV全3行・4列の一致を確認した。新しい `recipe-db` は稼働中、元の `recipe-db-before` は停止中。両方が同じボリュームを使うため、起動するのは1台だけにする。[構築・比較手順](docs/Tips/recipe-platform-development.md#レシピテーブルを準備する)
 
