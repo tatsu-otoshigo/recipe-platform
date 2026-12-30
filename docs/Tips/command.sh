@@ -42,8 +42,12 @@ ROLLBACK; # 取り消し
 ### Docker
 docker stop <コンテナ名> #停止
 
+docker top recipe-db                 # コンテナ内のプロセス一覧
 ### 動作確認（出力はhttpsコードだけ）
 
 #NW
 curl -s -o /dev/null -w '%{http_code}\n' \
   http://localhost:3000/recipes
+
+# 同時に20アクセス
+for i in {1..20}; do curl -s -o /dev/null http://localhost:3000/recipes & done; wait
