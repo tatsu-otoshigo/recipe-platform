@@ -3,7 +3,7 @@
 npm run dev
 
 # ビルド
-npu dev buikd
+npm run build
 
 # 起動
 npm run start
@@ -26,8 +26,8 @@ grep -rnE "string A |string B" folder/
 
 ### SQL
 
-# DBに対話的に接続
-psql -h 127.0.0.1 -p 5432 -X -U recipe -d recipe_db
+# DBに対話的に接続（コンテナ内のpsqlを使う。ホストへのインストールは不要）
+docker exec -it recipe-db psql -X -U recipe -d recipe_db
 
 # 主キー（id）を指定して1件だけ削除する
 DELETE FROM public.recipes
