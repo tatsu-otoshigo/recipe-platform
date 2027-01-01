@@ -11,6 +11,7 @@ export type RecipeRow = {
 };
 
 export async function listRecipes(): Promise<RecipeRow[]> {
+  console.log('DB読み込み3')
   // 表示用の登録日は日本時間に変換する。並べ替えには時刻を含む登録日時を使い、
   // 同時刻に登録されたレシピはIDの大きい順に並べる。
   const result = await pool.query<RecipeRow>(`
