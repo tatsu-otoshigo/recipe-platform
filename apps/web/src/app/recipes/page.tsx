@@ -8,6 +8,7 @@ import styles from "./page.module.css";
 // サーバー側だけで実行される部品（Server Component）。
 // async にできるので、DBの結果を await で待ってから画面を組み立てられる。
 async function RecipeRows() {
+  console.log('RecipeRows2()')
   // ビルド時ではなく、ページへのリクエストを受けてから以降の処理を実行する。
   // これにより、開くたびに最新のレシピを取得する。
   await connection();
@@ -43,6 +44,7 @@ async function RecipeRows() {
 // /recipes を開いたときに表示されるページ本体。
 // フォルダ名 recipes がURLになり、page.tsx の default export が画面になる。
 export default function RecipesPage() {
+  console.log('RecipePage2()')
   return (
     <main className={styles.main}>
       <h1>レシピ一覧</h1>
